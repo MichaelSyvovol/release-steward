@@ -70,6 +70,11 @@ def test_existing_tag_means_no_release_as():
     assert "release-as" not in pkg
 
 
+def test_tag_in_older_format_means_no_release_as():
+    pkg = config(rec_of("claude-plugin"), "career-hunter", "0.2.0", ["v0.1.0", "v0.2.0"])["packages"]["."]
+    assert "release-as" not in pkg
+
+
 def test_monorepo_release_as_only_for_untagged_packages():
     rec = rec_of("monorepo")
     first = rec["packages"][0]

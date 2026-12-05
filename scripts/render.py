@@ -16,10 +16,10 @@ def _tag_options(tag_format, name):
     return {"include-component-in-tag": False}
 
 
-def _release_as(tag_format, name, version, tags):
-    """Pin the first release to the manifest version while its tag does not exist yet."""
-    tag = tag_format.replace("{name}", name).replace("{version}", version or "")
-    return {} if version is None or tag in tags else {"release-as": version}
+def _release_as(name, version, tags):
+    """Pin the first release to the manifest version until a tag in any of our formats carries it."""
+    own = {f"{prefix}{version}" for prefix in (f"{name}--v", f"{name}-v", "v")}
+    return {} if version is None or own & set(tags) else {"release-as": version}
 
 
 def config(rec, name, current=None, tags=()):
@@ -28,13 +28,13 @@ def config(rec, name, current=None, tags=()):
             "release-type": p["release_type"], "package-name": p["name"],
             "extra-files": [PLUGIN_FILE] if p["tag_format"] == "{name}--v{version}" else [],
             **_tag_options(p["tag_format"], p["name"]),
-            **_release_as(p["tag_format"], p["name"], current or "0.1.0", tags)}
+            **_release_as(p["name"], current or "0.1.0", tags)}
             for p in rec["packages"]}
         return {"bump-minor-pre-major": True, "packages": packages}
     return {"release-type": rec["release_type"], "bump-minor-pre-major": True,
             "packages": {".": {"package-name": name, "extra-files": rec["extra_files"],
                                **_tag_options(rec["tag_format"], name),
-                               **_release_as(rec["tag_format"], name, current or rec["start_version"], tags)}}}
+                               **_release_as(name, current or rec["start_version"], tags)}}}
 
 
 def manifest(rec, current=None):
