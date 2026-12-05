@@ -12,7 +12,7 @@ Runs the deterministic release audit and explains each finding. The script is th
 ## Flow
 
 1. `<plugin-version>`: `version` in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`; omit `--plugin-version` when it has none.
-2. PR context, only when the owner asks about a PR or the current branch has one: `gh pr view --json title,body,baseRefName`. Then `git fetch origin <baseRefName>` so the base ref exists.
+2. PR context, only when the owner asks about a PR or the current branch has one: `gh pr view --json title,body,baseRefName`. Then `git fetch origin <baseRefName>` so the base ref exists. Under `--dry-run`, do not fetch: use the local `origin/<baseRefName>` and say it may be stale.
 3. Run:
    `python "${CLAUDE_PLUGIN_ROOT}/scripts/audit.py" --root "<target>" [--plugin-version "<plugin-version>"] [--pr-title "<title>" --pr-body "<body>" --base-ref "origin/<baseRefName>"] --json`
    `--dry-run` from the owner may be passed through; it changes nothing.
@@ -23,12 +23,13 @@ Runs the deterministic release audit and explains each finding. The script is th
 | Code | Level | Meaning | Fix route (propose; act only on the owner's yes) |
 |---|---|---|---|
 | `manifest-mismatch` | fail | A manifest's version differs from `.release-please-manifest.json` | Find the commit that changed it (`git log -p -- <file>`); revert that commit or restore the file from the last release tag. Never type a version. |
-| `tag-mismatch` | fail | Latest release tag differs from the manifest version | A tag was made by hand or the manifest was edited. The owner decides; deleting or creating tags is the owner's act. |
+| `tag-mismatch` | fail | Latest release tag is newer than the manifest version | A tag was made by hand or the manifest was edited. The owner decides; deleting or creating tags is the owner's act. |
 | `tag-order` | fail | A tag was created after another but is not newer | Same as above: the owner decides about the out-of-order tag. |
-| `changelog-missing` | fail | `CHANGELOG.md` has no heading for the current version | release-please writes it on the next release PR. In a project just set up, the `setup` skill's first entry is missing. |
+| `changelog-missing` | fail | `CHANGELOG.md` has no heading for the current version | release-please writes it on the next release PR. A version that is ahead of the latest tag with no heading was bumped by hand: find and revert that commit. |
 | `title-format` | fail | PR title is not a Conventional Commit | Propose a title (`gh pr edit <n> --title "<title>"`). |
 | `bump-too-small` | fail | The plugin surface diff needs a larger bump than the PR title gives | Propose a title that gives at least the detected bump (`feat:` for minor, `<type>!:` for major). Never argue the detector down. |
 | `base-ref-missing` | fail | The base ref is not in the clone | `git fetch origin <base>` and run again. |
+| `release-as-stale` | warn | `release-please-config.json` still pins `release-as` to a version whose tag exists | Remove `release-as` from `release-please-config.json` in a follow-up PR; otherwise release-please keeps proposing that version. |
 | `vendored-stale` | warn | `.release-steward/` is older than the installed plugin | Re-vendor with the `setup` skill's vendor step. |
 | `no-detector` | unverified | No breaking-change detector ran for this project type | Not a failure: the PR title alone decides the bump. Say so. |
 

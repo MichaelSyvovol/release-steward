@@ -12,7 +12,7 @@ Gates and explains the release PR that release-please opened. The owner merges i
 ## Flow
 
 1. If `<target>/release-please-config.json` does not exist, say the project has no release automation and offer `/release-steward:setup` (or `/release-steward:assess` when it has no versioning ADR). Stop.
-2. Gate: `python "${CLAUDE_PLUGIN_ROOT}/scripts/audit.py" --root "<target>" --json`. If any finding has level `fail`, refuse: show every finding, say no release can go out until the audit passes, and offer `/release-steward:audit` for the fix routes. Stop. A `release-as-stale` warning is not a failure: after the first release, tell the owner to remove `release-as` from `release-please-config.json` in a follow-up PR.
+2. Gate: `python "${CLAUDE_PLUGIN_ROOT}/scripts/audit.py" --root "<target>" --json`. If the script crashes (exit code other than 0 or 1, or output that is not JSON), refuse: show its output and say the gate could not run. Stop. If any finding has level `fail`, refuse: show every finding, say no release can go out until the audit passes, and offer `/release-steward:audit` for the fix routes. Stop. A `release-as-stale` warning is not a failure: after the first release, tell the owner to remove `release-as` from `release-please-config.json` in a follow-up PR.
 3. Release PR: `gh pr list --label "autorelease: pending" --json number,title,url,headRefName`.
    - None: say there is nothing to release yet; release-please opens the PR after the next `feat`, `fix` or breaking commit lands on the default branch. Stop.
    - `gh` fails: say the repo has no GitHub remote or `gh` is not signed in. Stop.
