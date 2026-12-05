@@ -8,8 +8,9 @@ import sys
 from datetime import date
 from pathlib import Path
 
-# Vendored or generated trees: Unity's Library/PackageCache alone holds hundreds of package.json files.
-SKIP_DIRS = {".git", "node_modules", ".venv", "Library"}
+# Vendored, generated or build trees: their manifests belong to dependencies, not the project.
+SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "Library", "Temp", "Pods", "vendor", "build",
+             "target", "dist", "__pycache__"}
 CI_FILES = {".gitlab-ci.yml", "azure-pipelines.yml", "Jenkinsfile", "bitbucket-pipelines.yml"}
 ADR_DIRS = ("docs/adr", "docs/decisions", "adr")
 
@@ -19,6 +20,8 @@ def _read(path):
 
 
 def _json(path):
+    if not path.is_file():
+        return {}
     try:
         data = json.loads(_read(path))
     except ValueError:
@@ -31,7 +34,7 @@ def _str(v):
 
 
 def _toml(path, table):
-    """(name, version, whole document or None) for one top-level TOML table."""
+    """(name, version) of one top-level TOML table."""
     text = _read(path)
     try:
         import tomllib
@@ -40,13 +43,13 @@ def _toml(path, table):
         m = re.search(rf"^\[{re.escape(table)}\]\s*$((?:(?!^\[).)*)", text, re.MULTILINE | re.DOTALL)
         body = m[1] if m else ""
         get = lambda key: (re.search(rf'^{key}\s*=\s*"([^"]+)"', body, re.MULTILINE) or [None, None])[1]
-        return get("name"), get("version"), None
+        return get("name"), get("version")
     try:
         doc = tomllib.loads(text)
     except tomllib.TOMLDecodeError:
-        return None, None, {}
+        return None, None
     t = doc.get(table, {})
-    return _str(t.get("name")), _str(t.get("version")), doc
+    return _str(t.get("name")), _str(t.get("version"))
 
 
 def _match(pattern, text):
@@ -55,42 +58,38 @@ def _match(pattern, text):
 
 
 def _manifest(path, rel):
-    """(manifest dict, package dir, declares a workspace) or None."""
+    """Manifest dict for a version-bearing file or project folder, or None."""
     name, parent = path.name, path.parent.name
     entry = lambda kind, n=None, v=None, private=None: {
         "path": rel, "kind": kind, "version": v, "name": n, "private": private}
-    pkg = Path(rel).parent
     if parent == ".claude-plugin" and name in ("plugin.json", "marketplace.json"):
         d = _json(path)
         kind = "claude-plugin" if name == "plugin.json" else "marketplace"
-        return entry(kind, _str(d.get("name")), _str(d.get("version"))), pkg.parent, False
+        return entry(kind, _str(d.get("name")), _str(d.get("version")))
     if name == "package.json":
         d = _json(path)
-        return (entry("package-json", _str(d.get("name")), _str(d.get("version")),
-                      d.get("private") is True), pkg, "workspaces" in d)
+        return entry("package-json", _str(d.get("name")), _str(d.get("version")),
+                     d.get("private") is True)
     if name == "pyproject.toml":
-        n, v, _ = _toml(path, "project")
-        return entry("pyproject", n, v), pkg, False
+        return entry("pyproject", *_toml(path, "project"))
     if name == "Cargo.toml":
-        n, v, doc = _toml(path, "package")
-        ws = "workspace" in doc if doc is not None else bool(re.search(r"^\[workspace\]", _read(path), re.MULTILINE))
-        return entry("cargo", n, v), pkg, ws
+        return entry("cargo", *_toml(path, "package"))
     if name == "go.mod":
-        return entry("go-mod", _match(r"^module\s+(\S+)", _read(path))), pkg, False
+        return entry("go-mod", _match(r"^module\s+(\S+)", _read(path)))
     if name == "ProjectSettings.asset" and parent == "ProjectSettings":
         text = _read(path)
-        return (entry("unity", _match(r"^\s*productName:\s*(.+)$", text),
-                      _match(r"^\s*bundleVersion:\s*(.+)$", text)), pkg.parent, False)
+        return entry("unity", _match(r"^\s*productName:\s*(.+)$", text),
+                     _match(r"^\s*bundleVersion:\s*(.+)$", text))
     if name in ("build.gradle", "build.gradle.kts"):
         text = _read(path)
         version = _match(r"""versionName\s*=?\s*["']([^"']+)""", text)
         if version or "com.android.application" in text:
-            return (entry("android-gradle", _match(r"""applicationId\s*=?\s*["']([^"']+)""", text),
-                          version), pkg, False)
+            return entry("android-gradle", _match(r"""applicationId\s*=?\s*["']([^"']+)""", text),
+                         version)
     if path.suffix == ".xcodeproj":
         pbx = path / "project.pbxproj"
         version = _match(r"MARKETING_VERSION\s*=\s*\"?([^\";]+)", _read(pbx)) if pbx.is_file() else None
-        return entry("xcode", path.stem, version), pkg, False
+        return entry("xcode", path.stem, version)
     return None
 
 
@@ -102,10 +101,19 @@ def _tags(root):
     return r.stdout.split() if r.returncode == 0 else []
 
 
+def _workspaces(root):
+    """Only explicit declarations count: embedded packages (UPM, CocoaPods) are not a monorepo."""
+    cargo = root / "Cargo.toml"
+    return ("workspaces" in _json(root / "package.json")
+            or (root / "pnpm-workspace.yaml").is_file()
+            or (root / "go.work").is_file()
+            or (cargo.is_file() and bool(re.search(r"^\[workspace[.\]]", _read(cargo), re.MULTILINE)))
+            or len(_json(root / ".release-please-manifest.json")) > 1)
+
+
 def detect(root):
     root = Path(root)
-    manifests, packages, ci, surfaces = [], set(), [], set()
-    workspaces = False
+    manifests, ci, surfaces = [], [], set()
     for dirpath, dirnames, filenames in os.walk(root):
         here = Path(dirpath)
         rel_dir = here.relative_to(root).as_posix()
@@ -119,11 +127,7 @@ def detect(root):
                 dirnames.remove(name)
             found = _manifest(path, rel)
             if found:
-                manifests.append(found[0])
-                packages.add(found[1].as_posix())
-                workspaces = workspaces or found[2]
-            if name == "pnpm-workspace.yaml":
-                workspaces = True
+                manifests.append(found)
             if name in CI_FILES or (rel_dir == ".github/workflows" and name.endswith((".yml", ".yaml"))) \
                     or rel == ".circleci/config.yml":
                 ci.append(rel)
@@ -136,7 +140,7 @@ def detect(root):
     return {
         "has_git": (root / ".git").exists(),
         "manifests": manifests,
-        "workspaces": workspaces or len(packages - {"."}) > 1,
+        "workspaces": _workspaces(root),
         "tags": _tags(root) if (root / ".git").exists() else [],
         "ci": ci,
         "surfaces": sorted(surfaces),

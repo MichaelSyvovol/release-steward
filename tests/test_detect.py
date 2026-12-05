@@ -4,6 +4,8 @@ import sys
 from datetime import date
 from pathlib import Path
 
+import pytest
+
 from detect import detect, references_stale
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "detect.py"
@@ -46,12 +48,14 @@ def test_pnpm_workspace(tmp_path):
     assert kinds(facts)["package-json"]["private"] is True
 
 
-def test_subfolder_manifests_count_and_skipped_dirs(tmp_path):
+def test_subfolder_manifests_alone_are_not_workspaces(tmp_path):
     write(tmp_path, {
         "packages/a/pyproject.toml": '[project]\nname = "a"\nversion = "1.0.0"\n',
         "packages/b/Cargo.toml": '[package]\nname = "b"\nversion = "2.0.0"\n',
         "node_modules/dep/package.json": json.dumps({"name": "dep", "version": "9.9.9"}),
         ".git/package.json": "{}",
+        "build/package.json": "{}",
+        "vendor/x/go.mod": "module x\n",
         "api/openapi.yaml": "openapi: 3.1.0\n",
         "db/migrations/0001.sql": "",
         ".github/workflows/ci.yml": "on: push\n",
@@ -59,9 +63,42 @@ def test_subfolder_manifests_count_and_skipped_dirs(tmp_path):
     facts = detect(tmp_path)
     assert {(m["path"], m["version"]) for m in facts["manifests"]} == {
         ("packages/a/pyproject.toml", "1.0.0"), ("packages/b/Cargo.toml", "2.0.0")}
-    assert facts["workspaces"] is True
+    assert facts["workspaces"] is False
     assert facts["surfaces"] == ["db-migrations", "openapi"]
     assert facts["ci"] == [".github/workflows/ci.yml"]
+
+
+UNITY = {"ProjectSettings/ProjectSettings.asset": "  bundleVersion: 1.0\n"}
+
+
+def test_unity_with_embedded_upm_packages_is_one_project(tmp_path):
+    write(tmp_path, {**UNITY, "Packages/a/package.json": json.dumps({"name": "a"}),
+                     "Packages/b/package.json": json.dumps({"name": "b"})})
+    assert detect(tmp_path)["workspaces"] is False
+
+
+def test_unity_with_cocoapods_is_one_project(tmp_path):
+    write(tmp_path, {**UNITY, "Assets/x/package.json": json.dumps({"name": "x"}),
+                     "Pods/Pods.xcodeproj/project.pbxproj": "MARKETING_VERSION = 9.9;"})
+    facts = detect(tmp_path)
+    assert facts["workspaces"] is False
+    assert "xcode" not in kinds(facts)
+
+
+@pytest.mark.parametrize("files", [
+    {"package.json": json.dumps({"name": "r", "workspaces": ["packages/*"]})},
+    {"Cargo.toml": "[workspace]\nmembers = []\n"},
+    {"go.work": "go 1.22\n\nuse ./a\n"},
+    {".release-please-manifest.json": json.dumps({"a": "1.0.0", "b": "2.0.0"})},
+])
+def test_explicit_workspace_signals(tmp_path, files):
+    write(tmp_path, files)
+    assert detect(tmp_path)["workspaces"] is True
+
+
+def test_single_entry_release_manifest_is_not_workspace(tmp_path):
+    write(tmp_path, {".release-please-manifest.json": json.dumps({".": "1.0.0"})})
+    assert detect(tmp_path)["workspaces"] is False
 
 
 def test_git_tags(tmp_path):
