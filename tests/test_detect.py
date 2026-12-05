@@ -131,3 +131,9 @@ def test_cli_stale_references_checks_the_plugin_references():
     out = subprocess.run([sys.executable, str(SCRIPT), "--stale-references"],
                          capture_output=True, encoding="utf-8", check=True).stdout
     assert json.loads(out) == references_stale(SCRIPT.parent.parent, date.today())
+
+
+def test_fixture_folders_are_not_project_manifests(tmp_path):
+    write(tmp_path, {".claude-plugin/plugin.json": json.dumps({"name": "x"}),
+                     "tests/fixtures/app/package.json": json.dumps({"name": "app", "version": "1.0.0"})})
+    assert [m["path"] for m in detect(tmp_path)["manifests"]] == [".claude-plugin/plugin.json"]

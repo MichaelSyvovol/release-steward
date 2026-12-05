@@ -10,7 +10,7 @@ from pathlib import Path
 
 # Vendored, generated or build trees: their manifests belong to dependencies, not the project.
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "Library", "Temp", "Pods", "vendor", "build",
-             "target", "dist", "__pycache__"}
+             "target", "dist", "__pycache__", "fixtures"}
 CI_FILES = {".gitlab-ci.yml", "azure-pipelines.yml", "Jenkinsfile", "bitbucket-pipelines.yml"}
 ADR_DIRS = ("docs/adr", "docs/decisions", "adr")
 
