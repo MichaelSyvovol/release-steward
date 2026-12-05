@@ -48,7 +48,7 @@ ROWS = [
      lambda f: "node", None, "nobody depends on it by code; SemVer signals change size and keeps releases traceable"),
     ("npm library", lambda f: _root(f, "package-json"), "semver", "v{version}", lambda f: "node", None,
      "consumers install by caret range, so an unmarked break reaches them automatically"),
-    ("Python library", lambda f: _root(f, "pyproject"), "semver", "v{version}", lambda f: "python", None,
+    ("Python library", lambda f: _root(f, "pyproject"), "semver", "v{version}", lambda f: "python", "griffe",
      "a PR title alone is not evidence of a breaking change; griffe can compare the public API once approved"),
     ("Rust crate", lambda f: _root(f, "cargo"), "semver", "v{version}", lambda f: "rust", None,
      "Cargo resolves dependencies by SemVer and treats a 0.x minor bump as breaking"),

@@ -47,3 +47,13 @@ def test_start_version_none_with_tags_or_version():
 def test_plugin_extra_files():
     r = recommend(facts((".claude-plugin/plugin.json", "claude-plugin", {})))
     assert r["extra_files"] == [{"type": "json", "path": ".claude-plugin/plugin.json", "jsonpath": "$.version"}]
+
+
+def test_row_order():
+    unity = ("ProjectSettings/ProjectSettings.asset", "unity", {})
+    assert recommend(facts(unity, ("package.json", "package-json", {})))["product_type"] == "Unity or mobile game"
+    plugin = (".claude-plugin/plugin.json", "claude-plugin", {})
+    assert recommend(facts(plugin, ("pyproject.toml", "pyproject", {})))["product_type"] == "Claude Code plugin"
+    assert recommend(facts(("package.json", "package-json", {"private": True})))["product_type"] \
+        == "Private npm package or web app"
+    assert recommend(facts(("package.json", "package-json", {"private": False})))["product_type"] == "npm library"
