@@ -87,17 +87,17 @@ def run_checks(root, pr_title=None, pr_body="", base_ref=None, plugin_version=No
                 add("fail", "manifest-mismatch",
                     f"{path}: {name} is {found}, manifest says {expected}")
 
-    current = _current(manifest)
+    path, current = _current(manifest) or (None, None)
     tags = _tags(root)
     if current and tags:
-        path, current = current
         latest = tags[0][1]
         for _, v in tags[1:]:
             if versions.newer(v, latest):
                 latest = v
         # shortcut: tags of all prefixes compete, so skip with several packages; per-package prefix matching later
-        if len(manifest) == 1 and latest != current:
-            add("fail", "tag-mismatch", f"latest tag is {latest}, manifest says {current}")
+        # The manifest may lead the tag: CI audits main before release-please tags the merged release PR.
+        if len(manifest) == 1 and versions.newer(latest, current):
+            add("fail", "tag-mismatch", f"latest tag is {latest}, newer than manifest {current}")
         last = {}
         for tag, v in tags:
             prefix = tag[:-len(v)]
@@ -117,7 +117,8 @@ def run_checks(root, pr_title=None, pr_body="", base_ref=None, plugin_version=No
         ver = pkg.get("release-as")
         if not ver:
             continue
-        prefix = f"{pkg.get('component', '')}{pkg.get('tag-separator', '-')}"             if pkg.get("include-component-in-tag") else ""
+        prefix = (f"{pkg.get('component', '')}{pkg.get('tag-separator', '-')}"
+                  if pkg.get("include-component-in-tag") else "")
         if f"{prefix}v{ver}" in tag_names:
             add("warn", "release-as-stale",
                 f"{path}: release-as {ver} is already released; remove release-as in a follow-up PR")
@@ -133,7 +134,7 @@ def run_checks(root, pr_title=None, pr_body="", base_ref=None, plugin_version=No
         if title and base_ref:
             detected = versions.effective(
                 surface.diff(surface.at_ref(root, base_ref), surface.at_path(root)),
-                current or "0.0.0")
+                current or _json(root / PLUGIN_JSON).get("version") or "0.0.0")
             if versions.BUMPS.index(detected) > versions.BUMPS.index(title):
                 add("fail", "bump-too-small",
                     f"surface change needs {detected}, PR title gives {title}")

@@ -269,3 +269,8 @@ def test_release_as_stale_warns_once_tag_exists(tmp_path):
     found = audit.run_checks(make_repo(tmp_path / "b", files, tags=["x--v0.1.0"]))
     assert [f.level for f in found if f.code == "release-as-stale"] == ["warn"]
 
+
+def test_vendored_copies_match_scripts():
+    root = Path(__file__).resolve().parent.parent
+    for name in ("audit.py", "surface.py", "versions.py"):
+        assert (root / ".release-steward" / name).read_bytes() == (root / "scripts" / name).read_bytes(), name
