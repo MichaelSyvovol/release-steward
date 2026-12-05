@@ -10,7 +10,8 @@ from pathlib import Path
 
 # Vendored, generated or build trees: their manifests belong to dependencies, not the project.
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "Library", "Temp", "Pods", "vendor", "build",
-             "target", "dist", "__pycache__", "fixtures"}
+             "target", "dist", "__pycache__", "__fixtures__", "testdata"}
+TEST_DIRS = {"tests", "test", "spec"}
 CI_FILES = {".gitlab-ci.yml", "azure-pipelines.yml", "Jenkinsfile", "bitbucket-pipelines.yml"}
 ADR_DIRS = ("docs/adr", "docs/decisions", "adr")
 
@@ -117,7 +118,8 @@ def detect(root):
     for dirpath, dirnames, filenames in os.walk(root):
         here = Path(dirpath)
         rel_dir = here.relative_to(root).as_posix()
-        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS)
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS
+                             and not (d == "fixtures" and here.name in TEST_DIRS))
         if here.name in ("migrations", "alembic"):
             surfaces.add("db-migrations")
         for name in [d for d in dirnames if d.endswith(".xcodeproj")] + sorted(filenames):

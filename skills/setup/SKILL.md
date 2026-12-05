@@ -18,8 +18,8 @@ Wires the scheme recorded in the project's versioning ADR into the repo: version
 ## 1. Collect (read-only)
 
 1. `python "${CLAUDE_PLUGIN_ROOT}/scripts/detect.py" --root "<target>"` and `python "${CLAUDE_PLUGIN_ROOT}/scripts/recommend.py" --root "<target>"`. If its `scheme`, `tag_format` or `release_type` disagrees with the ADR's Decision Outcome table, stop and show both.
-2. `<name>`: the `name` of the root manifest in the facts (`.claude-plugin/plugin.json` for plugins). `<current>`, single-package projects only: the ADR's Start version (the recommendation's `start_version`, or the ADR's value when that is `null`). Always pass it: once write step 1 puts the version into the manifest, `render.py` sees a released project and has no start version of its own. Monorepos (`tag_format` `per-package`): never pass `--current`; v1 starts every package at `0.1.0` in `.release-please-manifest.json`.
-3. Config preview: `python "${CLAUDE_PLUGIN_ROOT}/scripts/render.py" --root "<target>" --name "<name>" [--current "<current>"] --dry-run`.
+2. `<name>`: the `name` of the root manifest in the facts (`.claude-plugin/plugin.json` for plugins). `<current>`, single-package projects only: the ADR's Start version (the recommendation's `start_version`, or the ADR's value when that is `null`). Pass it: once write step 1 puts the version into the manifest, `render.py` sees a released project and has no start version of its own. Monorepos (`tag_format` `per-package`): never pass `--current`; v1 starts every package at `0.1.0` in `.release-please-manifest.json`.
+3. Config preview: `python "${CLAUDE_PLUGIN_ROOT}/scripts/render.py" --root "<target>" --name "<name>" --dry-run`, plus `--current "<current>"` for single-package projects only.
 4. Vendor preview: `python "${CLAUDE_PLUGIN_ROOT}/scripts/vendor.py" --target "<target>" --dry-run`. Do not pass `--version`: the script labels the copy with this plugin's own version, or `unversioned`.
 5. GitHub: `gh repo view --json nameWithOwner,visibility,defaultBranchRef`. If it fails, the repo has no GitHub remote (or `gh` is not signed in): skip the repo-settings step and say so.
 
@@ -28,7 +28,7 @@ Wires the scheme recorded in the project's versioning ADR into the repo: version
 One message listing every change, then wait for an explicit OK. Approval of the list does not cover items marked "separate yes".
 
 - **Files** (create or modify), in write order:
-  1. Version source, only when `start_version` is not `null`: plugins add `"version": "<start_version>"` to `.claude-plugin/plugin.json`; other `release_type: simple` projects create `version.txt` with `<start_version>`; native types add the version field to the root manifest if it has none (Go: none, tags only). Monorepo: the same per path in `packages`. Plus `CHANGELOG.md`, when absent, holding exactly `## <start_version> (<today YYYY-MM-DD>)`, a blank line and `* First versioned release.`
+  1. Version source, only when `start_version` is not `null`: plugins add `"version": "<start_version>"` to `.claude-plugin/plugin.json`; other `release_type: simple` projects create `version.txt` with `<start_version>`; native types add the version field to the root manifest if it has none (Go: none, tags only). Monorepo: the same per path in `packages`. Do not create or edit `CHANGELOG.md`: release-please creates it with the first release.
   2. `.release-steward/` files from the vendor preview.
   3. `.github/workflows/release-please.yml` and `.github/workflows/version-audit.yml`.
   4. `AGENTS.md` (append the rule below; create the file if absent).
@@ -59,7 +59,7 @@ The guard hook activates once `release-please-config.json` exists next to the AD
    - Releases go through the `release-steward:release` skill; the owner merges the release PR.
    - Scheme and reasons: `<ADR path>`.
    ```
-5. `python "${CLAUDE_PLUGIN_ROOT}/scripts/render.py" --root "<target>" --name "<name>" [--current "<current>"]`
+5. `python "${CLAUDE_PLUGIN_ROOT}/scripts/render.py" --root "<target>" --name "<name>"`, plus `--current "<current>"` for single-package projects only. The config carries `release-as` for every package whose tag does not exist yet, so the first release is exactly the manifest version; `audit` warns `release-as-stale` once that tag exists, and the owner then removes `release-as` in a follow-up PR.
 6. With the repo-setting yes: `gh api -X PATCH repos/{owner}/{repo} -F allow_merge_commit=false -F allow_rebase_merge=false -F allow_squash_merge=true`
 7. Visibility `PUBLIC`: offer to make the `audit` check required (separate yes). `PRIVATE`: say branch protection is unavailable on a free private repo, so the CI check is advisory and `/release-steward:release` is the gate.
 

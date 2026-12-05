@@ -16,16 +16,25 @@ def _tag_options(tag_format, name):
     return {"include-component-in-tag": False}
 
 
-def config(rec, name):
+def _release_as(tag_format, name, version, tags):
+    """Pin the first release to the manifest version while its tag does not exist yet."""
+    tag = tag_format.replace("{name}", name).replace("{version}", version or "")
+    return {} if version is None or tag in tags else {"release-as": version}
+
+
+def config(rec, name, current=None, tags=()):
     if rec["tag_format"] == "per-package":
         packages = {p["path"]: {
             "release-type": p["release_type"], "package-name": p["name"],
             "extra-files": [PLUGIN_FILE] if p["tag_format"] == "{name}--v{version}" else [],
-            **_tag_options(p["tag_format"], p["name"])} for p in rec["packages"]}
+            **_tag_options(p["tag_format"], p["name"]),
+            **_release_as(p["tag_format"], p["name"], current or "0.1.0", tags)}
+            for p in rec["packages"]}
         return {"bump-minor-pre-major": True, "packages": packages}
     return {"release-type": rec["release_type"], "bump-minor-pre-major": True,
             "packages": {".": {"package-name": name, "extra-files": rec["extra_files"],
-                               **_tag_options(rec["tag_format"], name)}}}
+                               **_tag_options(rec["tag_format"], name),
+                               **_release_as(rec["tag_format"], name, current or rec["start_version"], tags)}}}
 
 
 def manifest(rec, current=None):
@@ -37,9 +46,9 @@ def manifest(rec, current=None):
     return {".": version}
 
 
-def write(rec, name, out, current=None):
+def write(rec, name, out, current=None, tags=()):
     out = Path(out)
-    files = {out / "release-please-config.json": config(rec, name),
+    files = {out / "release-please-config.json": config(rec, name, current, tags),
              out / ".release-please-manifest.json": manifest(rec, current)}
     for path, data in files.items():
         path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
@@ -56,13 +65,14 @@ def main(argv=None):
     args = ap.parse_args(argv)
     from detect import detect
     from recommend import recommend
-    rec = recommend(detect(args.root))
+    facts = detect(args.root)
+    rec = recommend(facts)
     name = args.name or Path(args.root).resolve().name
     if args.dry_run:
-        print(json.dumps(config(rec, name), indent=2))
+        print(json.dumps(config(rec, name, args.current, facts["tags"]), indent=2))
         print(json.dumps(manifest(rec, args.current), indent=2))
         return 0
-    for p in write(rec, name, args.out or args.root, args.current):
+    for p in write(rec, name, args.out or args.root, args.current, facts["tags"]):
         print(p)
     return 0
 

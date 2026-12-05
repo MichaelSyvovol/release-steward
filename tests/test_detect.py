@@ -137,3 +137,8 @@ def test_fixture_folders_are_not_project_manifests(tmp_path):
     write(tmp_path, {".claude-plugin/plugin.json": json.dumps({"name": "x"}),
                      "tests/fixtures/app/package.json": json.dumps({"name": "app", "version": "1.0.0"})})
     assert [m["path"] for m in detect(tmp_path)["manifests"]] == [".claude-plugin/plugin.json"]
+
+
+def test_real_package_named_fixtures_is_detected(tmp_path):
+    write(tmp_path, {"packages/fixtures/package.json": json.dumps({"name": "fx"})})
+    assert [m["path"] for m in detect(tmp_path)["manifests"]] == ["packages/fixtures/package.json"]

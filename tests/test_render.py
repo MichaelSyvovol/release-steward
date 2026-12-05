@@ -58,3 +58,22 @@ def test_cli_dry_run_writes_nothing(tmp_path, capsys):
     assert main(["--root", str(tmp_path / "app"), "--current", "1.0.0", "--dry-run"]) == 0
     assert sorted(p for p in tmp_path.rglob("*")) == before
     assert "release-type" in capsys.readouterr().out
+
+
+def test_first_adoption_pins_release_as():
+    pkg = config(rec_of("claude-plugin"), "demo", "0.1.0")["packages"]["."]
+    assert pkg["release-as"] == "0.1.0"
+
+
+def test_existing_tag_means_no_release_as():
+    pkg = config(rec_of("claude-plugin"), "demo", "0.1.0", ["demo--v0.1.0"])["packages"]["."]
+    assert "release-as" not in pkg
+
+
+def test_monorepo_release_as_only_for_untagged_packages():
+    rec = rec_of("monorepo")
+    first = rec["packages"][0]
+    tag = first["tag_format"].replace("{name}", first["name"]).replace("{version}", "0.1.0")
+    c = config(rec, "m", None, [tag])["packages"]
+    assert "release-as" not in c[first["path"]]
+    assert all(c[p["path"]]["release-as"] == "0.1.0" for p in rec["packages"][1:])

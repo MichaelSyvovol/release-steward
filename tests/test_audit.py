@@ -226,3 +226,12 @@ def test_unversioned_vendored_copy_is_stale(tmp_path):
     make_repo(tmp_path, files, ["x--v0.1.0"])
     found = audit.run_checks(tmp_path, plugin_version="0.2.0")
     assert [(f.level, f.code) for f in found] == [("warn", "vendored-stale")]
+
+
+def test_release_as_stale_warns_once_tag_exists(tmp_path):
+    cfg = {"packages": {".": {"include-component-in-tag": True, "component": "x",
+                               "tag-separator": "--", "release-as": "0.1.0"}}}
+    files = {**plugin_files(), "CHANGELOG.md": "## 0.1.0\n", "release-please-config.json": json.dumps(cfg)}
+    assert "release-as-stale" not in codes(audit.run_checks(make_repo(tmp_path / "a", files)))
+    found = audit.run_checks(make_repo(tmp_path / "b", files, tags=["x--v0.1.0"]))
+    assert [f.level for f in found if f.code == "release-as-stale"] == ["warn"]
