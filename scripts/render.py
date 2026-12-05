@@ -60,7 +60,7 @@ def main(argv=None):
     name = args.name or Path(args.root).resolve().name
     if args.dry_run:
         print(json.dumps(config(rec, name), indent=2))
-        print(json.dumps(manifest(rec), indent=2))
+        print(json.dumps(manifest(rec, args.current), indent=2))
         return 0
     for p in write(rec, name, args.out or args.root, args.current):
         print(p)
