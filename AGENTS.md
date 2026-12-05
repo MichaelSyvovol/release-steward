@@ -35,3 +35,10 @@ Applies to every agent in this workspace.
 - Offer options with selection criteria and honest costs; leave the decision to me. No plan before starting; a short summary of changes at the end. When I am wrong, say it immediately.
 - Whoever merges the code owns it. Confidence is not correctness: if you do not know, say so.
 
+
+## Versioning
+
+- PR titles are Conventional Commits (`feat:`, `fix:`, `feat!:`); PRs are squash-merged, so the title becomes the commit release-please reads.
+- Never edit version fields, released `CHANGELOG.md` sections or release tags by hand; release-please writes them.
+- Releases go through the `release-steward:release` skill; the owner merges the release PR.
+- Scheme and reasons: `docs/adr/0001-versioning-scheme.md`.
