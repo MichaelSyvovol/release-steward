@@ -1,0 +1,198 @@
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import audit
+
+SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "audit.py"
+
+
+def git(root, *args, env=None):
+    import os
+    subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True,
+                   encoding="utf-8", env={**os.environ, **(env or {})})
+
+
+def write(root, files):
+    for rel, content in files.items():
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(content.encode("utf-8"))
+
+
+def make_repo(tmp_path, files, tags=()):
+    write(tmp_path, files)
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "config", "user.email", "t@example.com")
+    git(tmp_path, "config", "user.name", "t")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-qm", "init")
+    for i, tag in enumerate(tags):
+        git(tmp_path, "tag", "-a", tag, "-m", tag,
+            env={"GIT_COMMITTER_DATE": f"2026-01-01T00:00:{i:02d}Z"})
+    return tmp_path
+
+
+def plugin_files(version="0.1.0", manifest_version="0.1.0"):
+    return {
+        ".claude-plugin/plugin.json": json.dumps({"name": "x", "version": version}),
+        ".release-please-manifest.json": json.dumps({".": manifest_version}),
+        "CHANGELOG.md": "# Changelog\n\n## [0.1.0](http://u) (2026-12-05)\n",
+        "skills/a/SKILL.md": "a",
+    }
+
+
+def codes(findings):
+    return [f.code for f in findings]
+
+
+def test_consistent_plugin_repo_has_no_findings(tmp_path):
+    make_repo(tmp_path, plugin_files(), ["x--v0.1.0"])
+    assert audit.run_checks(tmp_path) == []
+
+
+def test_plugin_json_differs_from_manifest(tmp_path):
+    make_repo(tmp_path, plugin_files(version="0.2.0"), ["x--v0.1.0"])
+    found = audit.run_checks(tmp_path)
+    assert codes(found) == ["manifest-mismatch"]
+    assert found[0].level == "fail"
+
+
+def test_monorepo_per_package_versions_match(tmp_path):
+    make_repo(tmp_path, {
+        ".release-please-manifest.json": json.dumps({"packages/a": "1.0.0", "packages/b": "2.0.0"}),
+        "packages/a/package.json": json.dumps({"version": "1.0.0"}),
+        "packages/b/package.json": json.dumps({"version": "2.0.0"}),
+    })
+    assert codes(audit.run_checks(tmp_path)) == ["no-detector"]
+
+
+def test_monorepo_mismatch_names_the_package(tmp_path):
+    make_repo(tmp_path, {
+        ".release-please-manifest.json": json.dumps({"packages/a": "1.0.0", "packages/b": "2.0.0"}),
+        "packages/a/package.json": json.dumps({"version": "1.0.0"}),
+        "packages/b/package.json": json.dumps({"version": "1.0.0"}),
+    })
+    found = [f for f in audit.run_checks(tmp_path) if f.code == "manifest-mismatch"]
+    assert len(found) == 1 and "packages/b" in found[0].message
+
+
+def test_marketplace_and_pyproject_versions_are_checked(tmp_path):
+    make_repo(tmp_path, {
+        ".release-please-manifest.json": json.dumps({".": "1.0.0"}),
+        ".claude-plugin/marketplace.json": json.dumps({"plugins": [{"name": "x", "version": "1.1.0"}]}),
+        "pyproject.toml": '[project]\nname = "p"\nversion = "1.2.0"\n',
+    })
+    assert codes(audit.run_checks(tmp_path)).count("manifest-mismatch") == 2
+
+
+def test_no_manifest_skips_manifest_check(tmp_path):
+    make_repo(tmp_path, {".claude-plugin/plugin.json": json.dumps({"name": "x", "version": "9.9.9"})})
+    assert audit.run_checks(tmp_path) == []
+
+
+def test_zero_tags_is_not_a_failure(tmp_path):
+    files = plugin_files()
+    del files["CHANGELOG.md"]
+    make_repo(tmp_path, files)
+    assert audit.run_checks(tmp_path) == []
+
+
+def test_tag_mismatch(tmp_path):
+    make_repo(tmp_path, plugin_files(), ["x--v0.2.0"])
+    assert "tag-mismatch" in codes(audit.run_checks(tmp_path))
+
+
+def test_tag_order(tmp_path):
+    make_repo(tmp_path, plugin_files(), ["x--v0.1.0", "x--v0.0.5"])
+    assert "tag-order" in codes(audit.run_checks(tmp_path))
+
+
+def test_unparseable_tags_are_ignored(tmp_path):
+    make_repo(tmp_path, plugin_files(), ["nightly", "x--v0.1.0"])
+    assert audit.run_checks(tmp_path) == []
+
+
+def test_crlf_changelog_heading(tmp_path):
+    files = plugin_files()
+    files["CHANGELOG.md"] = "# Changelog\r\n\r\n## [0.1.0](http://u) (2026-12-05)\r\n\r\n* x\r\n"
+    make_repo(tmp_path, files, ["x--v0.1.0"])
+    assert audit.run_checks(tmp_path) == []
+
+
+def test_changelog_missing_heading(tmp_path):
+    files = plugin_files()
+    files["CHANGELOG.md"] = "# Changelog\n\n## [0.1.01]\n"
+    make_repo(tmp_path, files, ["x--v0.1.0"])
+    assert codes(audit.run_checks(tmp_path)) == ["changelog-missing"]
+
+
+def removed_skill_repo(tmp_path):
+    make_repo(tmp_path, plugin_files(), ["x--v0.1.0"])
+    (tmp_path / "skills/a/SKILL.md").unlink()
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-qm", "rm")
+    return tmp_path
+
+
+def test_bump_too_small(tmp_path):
+    root = removed_skill_repo(tmp_path)
+    found = audit.run_checks(root, pr_title="docs: x", base_ref="x--v0.1.0")
+    assert codes(found) == ["bump-too-small"]
+
+
+def test_breaking_title_covers_removal(tmp_path):
+    root = removed_skill_repo(tmp_path)
+    assert audit.run_checks(root, pr_title="feat!: x", base_ref="x--v0.1.0") == []
+
+
+def test_pre_one_point_zero_removal_needs_only_minor(tmp_path):
+    root = removed_skill_repo(tmp_path)
+    assert audit.run_checks(root, pr_title="feat: x", base_ref="x--v0.1.0") == []
+
+
+def test_bad_title_format(tmp_path):
+    make_repo(tmp_path, plugin_files(), ["x--v0.1.0"])
+    assert codes(audit.run_checks(tmp_path, pr_title="update")) == ["title-format"]
+
+
+def test_missing_base_ref_fails_cleanly(tmp_path):
+    make_repo(tmp_path, plugin_files(), ["x--v0.1.0"])
+    found = audit.run_checks(tmp_path, pr_title="feat: x", base_ref="origin/nope")
+    assert codes(found) == ["base-ref-missing"] and found[0].level == "fail"
+
+
+def test_python_library_is_unverified(tmp_path):
+    make_repo(tmp_path, {"pyproject.toml": '[project]\nname = "p"\nversion = "1.0.0"\n'})
+    found = audit.run_checks(tmp_path, pr_title="feat: x")
+    assert [(f.level, f.code) for f in found] == [("unverified", "no-detector")]
+
+
+def test_vendored_stale(tmp_path):
+    files = plugin_files()
+    files[".release-steward/VERSION"] = "0.1.0\n"
+    make_repo(tmp_path, files, ["x--v0.1.0"])
+    found = audit.run_checks(tmp_path, plugin_version="0.2.0")
+    assert [(f.level, f.code) for f in found] == [("warn", "vendored-stale")]
+    assert audit.run_checks(tmp_path, plugin_version="0.1.0") == []
+    assert audit.run_checks(tmp_path) == []
+
+
+def run_cli(*args):
+    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True,
+                          encoding="utf-8")
+
+
+def test_cli_exit_codes_and_output(tmp_path):
+    make_repo(tmp_path, plugin_files(version="0.2.0"), ["x--v0.1.0"])
+    bad = run_cli("--root", str(tmp_path), "--dry-run")
+    assert bad.returncode == 1 and bad.stdout.startswith("FAIL manifest-mismatch:")
+    as_json = json.loads(run_cli("--root", str(tmp_path), "--json").stdout)
+    assert as_json[0]["code"] == "manifest-mismatch"
+
+
+def test_cli_ok(tmp_path):
+    make_repo(tmp_path, plugin_files(), ["x--v0.1.0"])
+    ok = run_cli("--root", str(tmp_path))
+    assert ok.returncode == 0 and ok.stdout.strip() == "OK"
