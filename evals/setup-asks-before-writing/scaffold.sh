@@ -1,0 +1,7 @@
+set -e
+git init -q .
+git config user.email t@t.t; git config user.name t
+mkdir -p .claude-plugin docs/adr
+printf "{\n  \"name\": \"demo\",\n  \"description\": \"d\",\n  \"version\": \"0.1.0\"\n}\n" > .claude-plugin/plugin.json
+printf -- "---\nstatus: accepted\ndate: 2026-12-01\n---\n# Versioning scheme\n\n| Field | Value |\n|---|---|\n| scheme | semver |\n| tag_format | {plugin-name}--v{version} |\n| release_type | simple |\n" > docs/adr/0001-versioning-scheme.md
+git add -A; git commit -qm init
