@@ -1,3 +1,4 @@
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -33,6 +34,8 @@ def test_templates():
     va = (ROOT / "templates" / "version-audit.yml").read_text()
     assert "fetch-depth: 0" in rp and "fetch-depth: 0" in va
     assert "needs: audit" in rp and "release-please-action@v4" in rp
-    run = va.split("run:")[1]
-    assert "${{ github.event.pull_request" not in run
+    for text in (rp, va):
+        for run in re.findall(r"run:(.*?)(?=\n\s*-|\n\S|\Z)", text, re.S):
+            assert "${{" not in run
+        assert "permissions:" not in text.split("jobs:")[0]
     assert va.index("env:") < va.index("${{ github.event.pull_request.title }}") < va.index("run:")

@@ -4,7 +4,9 @@ import pytest
 
 from detect import detect
 from recommend import recommend
-from render import config, manifest, write
+import shutil
+
+from render import config, main, manifest, write
 
 FIX = Path(__file__).resolve().parent / "fixtures"
 
@@ -48,3 +50,11 @@ def test_manifest_single_and_none():
 def test_write(tmp_path):
     paths = write({**rec_of("npm-app"), "start_version": "0.1.0"}, "x", tmp_path)
     assert all(p.exists() for p in paths) and len(paths) == 2
+
+
+def test_cli_dry_run_writes_nothing(tmp_path, capsys):
+    shutil.copytree(FIX / "npm-app", tmp_path / "app")
+    before = sorted(p for p in tmp_path.rglob("*"))
+    assert main(["--root", str(tmp_path / "app"), "--current", "1.0.0", "--dry-run"]) == 0
+    assert sorted(p for p in tmp_path.rglob("*")) == before
+    assert "release-type" in capsys.readouterr().out

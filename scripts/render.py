@@ -51,6 +51,7 @@ def main(argv=None):
     ap.add_argument("--root", required=True)
     ap.add_argument("--name")
     ap.add_argument("--out")
+    ap.add_argument("--current", help="existing version; required when the project already has releases")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)
     from detect import detect
@@ -61,7 +62,7 @@ def main(argv=None):
         print(json.dumps(config(rec, name), indent=2))
         print(json.dumps(manifest(rec), indent=2))
         return 0
-    for p in write(rec, name, args.out or args.root):
+    for p in write(rec, name, args.out or args.root, args.current):
         print(p)
     return 0
 
