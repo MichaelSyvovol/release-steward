@@ -6,3 +6,5 @@ docs/pilot/
 __pycache__/
 .pytest_cache/
 evals/results-*.json
+evals/results/
+evals/run.json
