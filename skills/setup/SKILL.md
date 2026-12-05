@@ -21,7 +21,7 @@ Wires the scheme recorded in the project's versioning ADR into the repo: version
 2. `<name>`: the `name` of the root manifest in the facts (`.claude-plugin/plugin.json` for plugins). `<current>`, single-package projects only: the ADR's Start version (the recommendation's `start_version`, or the ADR's value when that is `null`). Pass it: once write step 1 puts the version into the manifest, `render.py` sees a released project and has no start version of its own. Monorepos (`tag_format` `per-package`): never pass `--current`; v1 starts every package at `0.1.0` in `.release-please-manifest.json`.
 3. Config preview: `python "${CLAUDE_PLUGIN_ROOT}/scripts/render.py" --root "<target>" --name "<name>" --dry-run`, plus `--current "<current>"` for single-package projects only.
 4. Vendor preview: `python "${CLAUDE_PLUGIN_ROOT}/scripts/vendor.py" --target "<target>" --dry-run`. Do not pass `--version`: the script labels the copy with this plugin's own version, or `unversioned`.
-5. GitHub: `gh repo view --json nameWithOwner,visibility,defaultBranchRef`. If it fails, the repo has no GitHub remote (or `gh` is not signed in): skip the repo-settings step and say so.
+5. GitHub: `gh repo view --json nameWithOwner,visibility,defaultBranchRef`. If it fails, the repo has no GitHub remote (or `gh` is not signed in): skip both repo-settings steps and say so.
 
 ## 2. Show the owner, then wait
 
@@ -35,7 +35,8 @@ One message listing every change, then wait for an explicit OK. Approval of the 
   5. `release-please-config.json` and `.release-please-manifest.json` with the preview's content. Monorepo: say that v1 sets every package to `0.1.0`, so packages that already have released versions need the owner to review `.release-please-manifest.json` before approving.
 - **Actions added to CI:** `googleapis/release-please-action@v4`, `actions/checkout@v4`, `actions/setup-python@v5`.
 - **griffe** (separate yes), only when `detector` is `griffe`: a CI step that installs `griffe` and compares the public API with the PR's base. Without a yes, the audit reports `UNVERIFIED` for this project.
-- **Repo setting** (separate yes): squash-only merge on `<nameWithOwner>`, so the Conventional Commit PR title becomes the commit release-please reads. Or: "skipped: no GitHub remote".
+- **Repo setting** (separate yes): squash-only merge on `<nameWithOwner>`, with the PR title and body as the squash commit's title and message, so the audited Conventional Commit title becomes the commit release-please reads. Or: "skipped: no GitHub remote".
+- **Repo setting** (separate yes): allow GitHub Actions to create pull requests on `<nameWithOwner>`, so release-please can open the release PR. Or: "skipped: no GitHub remote".
 
 ## 3. Write, in this order
 
@@ -60,8 +61,9 @@ The guard hook activates once `release-please-config.json` exists next to the AD
    - Scheme and reasons: `<ADR path>`.
    ```
 5. `python "${CLAUDE_PLUGIN_ROOT}/scripts/render.py" --root "<target>" --name "<name>"`, plus `--current "<current>"` for single-package projects only. The config carries `release-as` for every package whose tag does not exist yet, so the first release is exactly the manifest version; `audit` warns `release-as-stale` once that tag exists, and the owner then removes `release-as` in a follow-up PR.
-6. With the repo-setting yes: `gh api -X PATCH repos/{owner}/{repo} -F allow_merge_commit=false -F allow_rebase_merge=false -F allow_squash_merge=true`
-7. Visibility `PUBLIC`: offer to make the `audit` check required (separate yes). `PRIVATE`: say branch protection is unavailable on a free private repo, so the CI check is advisory and `/release-steward:release` is the gate.
+6. With the squash-only yes: `gh api -X PATCH repos/{owner}/{repo} -F allow_merge_commit=false -F allow_rebase_merge=false -F allow_squash_merge=true -f squash_merge_commit_title=PR_TITLE -f squash_merge_commit_message=PR_BODY`
+7. With the Actions-PR yes: `gh api -X PUT repos/{owner}/{repo}/actions/permissions/workflow -F can_approve_pull_request_reviews=true`. The endpoint and field are unverified until the first real run: if the call fails or release-please still cannot open its PR, say so and point the owner to Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests".
+8. Visibility `PUBLIC`: offer to make the `audit` check required (separate yes). `PRIVATE`: say branch protection is unavailable on a free private repo, so the CI check is advisory and `/release-steward:release` is the gate.
 
 ## 4. Finish
 
