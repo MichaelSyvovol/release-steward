@@ -1,0 +1,73 @@
+---
+name: setup
+description: Use when the owner asks to set up, wire in, adopt or automate versioning or releases in a project that already has a versioning-scheme ADR, or asks to add release-please, the version audit CI job or squash-only merging. Not for choosing a scheme (use assess) and never in a dry run.
+---
+
+# Setup
+
+Wires the scheme recorded in the project's versioning ADR into the repo: version field, vendored audit, workflows, an `AGENTS.md` rule, release-please config. Every version and config value comes from the scripts; you never pick one.
+
+`${CLAUDE_PLUGIN_ROOT}` is the plugin folder; if it is not substituted, use `${CLAUDE_SKILL_DIR}/../..` and say so. `<target>` is the output of `git rev-parse --show-toplevel`. Run each script as one command, nothing chained.
+
+## Refuse when
+
+- The invocation or request contains `--dry-run`: say setup always writes, and offer `/release-steward:assess --dry-run` for a preview.
+- No `*versioning-scheme*.md` exists in the facts' `adr_dir` (or `docs/adr`): say the scheme is not decided and offer `/release-steward:assess`.
+
+## 1. Collect (read-only)
+
+1. `python "${CLAUDE_PLUGIN_ROOT}/scripts/detect.py" --root "<target>"` and `python "${CLAUDE_PLUGIN_ROOT}/scripts/recommend.py" --root "<target>"`. If its `scheme`, `tag_format` or `release_type` disagrees with the ADR's Decision Outcome table, stop and show both.
+2. `<name>`: the `name` of the root manifest in the facts (`.claude-plugin/plugin.json` for plugins). `<current>`: the ADR's Start version when `start_version` is `null`, else omit `--current`.
+3. Config preview: `python "${CLAUDE_PLUGIN_ROOT}/scripts/render.py" --root "<target>" --name "<name>" [--current "<current>"] --dry-run`.
+4. `<plugin-version>`: `version` in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`, or `0.0.0` when it has none. Vendor preview: `python "${CLAUDE_PLUGIN_ROOT}/scripts/vendor.py" --target "<target>" --version "<plugin-version>" --dry-run`.
+5. GitHub: `gh repo view --json nameWithOwner,visibility,defaultBranchRef`. If it fails, the repo has no GitHub remote (or `gh` is not signed in): skip the repo-settings step and say so.
+
+## 2. Show the owner, then wait
+
+One message listing every change, then wait for an explicit OK. Approval of the list does not cover items marked "separate yes".
+
+- **Files** (create or modify), in write order:
+  1. Version source, only when `start_version` is not `null`: plugins add `"version": "<start_version>"` to `.claude-plugin/plugin.json`; other `release_type: simple` projects create `version.txt` with `<start_version>`; native types add the version field to the root manifest if it has none (Go: none, tags only). Monorepo: the same per path in `packages`. Plus `CHANGELOG.md`, when absent, holding exactly `## <start_version> (<today YYYY-MM-DD>)`, a blank line and `* First versioned release.`
+  2. `.release-steward/` files from the vendor preview.
+  3. `.github/workflows/release-please.yml` and `.github/workflows/version-audit.yml`.
+  4. `AGENTS.md` (append the rule below; create the file if absent).
+  5. `release-please-config.json` and `.release-please-manifest.json` with the preview's content.
+- **Actions added to CI:** `googleapis/release-please-action@v4`, `actions/checkout@v4`, `actions/setup-python@v5`.
+- **griffe** (separate yes), only when `detector` is `griffe`: a CI step that installs `griffe` and compares the public API with the PR's base. Without a yes, the audit reports `UNVERIFIED` for this project.
+- **Repo setting** (separate yes): squash-only merge on `<nameWithOwner>`, so the Conventional Commit PR title becomes the commit release-please reads. Or: "skipped: no GitHub remote".
+
+## 3. Write, in this order
+
+The guard hook activates once `release-please-config.json` exists next to the ADR and then blocks version edits, so the config files go last.
+
+1. Version source and `CHANGELOG.md` as listed.
+2. `python "${CLAUDE_PLUGIN_ROOT}/scripts/vendor.py" --target "<target>" --version "<plugin-version>"`
+3. Copy `${CLAUDE_PLUGIN_ROOT}/templates/release-please.yml` and `${CLAUDE_PLUGIN_ROOT}/templates/version-audit.yml` into `<target>/.github/workflows/` unchanged, except `branches: [main]` becomes the default branch from step 1.5. With the griffe yes, append to the `audit` job of `version-audit.yml` (run `griffe check --help` first; the flag is unverified):
+   ```yaml
+         - run: pip install griffe
+         - env:
+             BASE_REF: ${{ github.base_ref }}
+           run: griffe check <python package name> --against "origin/$BASE_REF"
+   ```
+4. Append to `AGENTS.md`:
+   ```markdown
+   ## Versioning
+
+   - PR titles are Conventional Commits (`feat:`, `fix:`, `feat!:`); PRs are squash-merged, so the title becomes the commit release-please reads.
+   - Never edit version fields, released `CHANGELOG.md` sections or release tags by hand; release-please writes them.
+   - Releases go through the `release-steward:release` skill; the owner merges the release PR.
+   - Scheme and reasons: `<ADR path>`.
+   ```
+5. `python "${CLAUDE_PLUGIN_ROOT}/scripts/render.py" --root "<target>" --name "<name>" [--current "<current>"]`
+6. With the repo-setting yes: `gh api -X PATCH repos/{owner}/{repo} -F allow_merge_commit=false -F allow_rebase_merge=false -F allow_squash_merge=true`
+7. Visibility `PUBLIC`: offer to make the `audit` check required (separate yes). `PRIVATE`: say branch protection is unavailable on a free private repo, so the CI check is advisory and `/release-steward:release` is the gate.
+
+## 4. Finish
+
+Run `python "${CLAUDE_PLUGIN_ROOT}/scripts/audit.py" --root "<target>"` and show its output. List the files written. Do not commit or push: the owner lands these changes as one PR titled `chore: adopt release-steward versioning`.
+
+## Rules
+
+- Never write a version that is not `start_version`, `<current>` or script output.
+- If a write fails midway, stop and report what was written; do not continue past a missing step, because the guard locks version fields once the config exists.
+- Answer in the language of the owner's latest message.

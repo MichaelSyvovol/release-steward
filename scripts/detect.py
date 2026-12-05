@@ -161,7 +161,13 @@ def references_stale(plugin_root, today):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=".")
-    print(json.dumps(detect(ap.parse_args(argv).root), indent=2))
+    ap.add_argument("--stale-references", action="store_true",
+                    help="list this plugin's references/*.md verified more than 12 months ago")
+    args = ap.parse_args(argv)
+    if args.stale_references:
+        print(json.dumps(references_stale(Path(__file__).resolve().parent.parent, date.today())))
+        return 0
+    print(json.dumps(detect(args.root), indent=2))
     return 0
 
 

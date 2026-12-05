@@ -125,3 +125,9 @@ def test_references_stale(tmp_path):
                      "references/none.md": "no date\n"})
     assert references_stale(tmp_path, date(2026, 12, 5)) == ["references/none.md",
                                                              "references/old.md"]
+
+
+def test_cli_stale_references_checks_the_plugin_references():
+    out = subprocess.run([sys.executable, str(SCRIPT), "--stale-references"],
+                         capture_output=True, encoding="utf-8", check=True).stdout
+    assert json.loads(out) == references_stale(SCRIPT.parent.parent, date.today())
