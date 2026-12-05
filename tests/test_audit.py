@@ -104,6 +104,39 @@ def test_tag_mismatch(tmp_path):
     assert "tag-mismatch" in codes(audit.run_checks(tmp_path))
 
 
+def test_manifest_ahead_of_tag_after_release_pr_merge(tmp_path):
+    files = {**plugin_files("0.2.0", "0.2.0"),
+             "CHANGELOG.md": "# Changelog\n\n## [0.2.0](http://u)\n\n## [0.1.0](http://u)\n"}
+    make_repo(tmp_path, files, ["x--v0.1.0"])
+    assert audit.run_checks(tmp_path) == []
+
+
+def test_hand_bump_without_changelog_still_fails(tmp_path):
+    make_repo(tmp_path, plugin_files("0.2.0", "0.2.0"), ["x--v0.1.0"])
+    assert codes(audit.run_checks(tmp_path)) == ["changelog-missing"]
+
+
+def test_removed_skill_before_first_release_is_a_finding(tmp_path):
+    make_repo(tmp_path, plugin_files())
+    git(tmp_path, "tag", "base")
+    (tmp_path / "skills/a/SKILL.md").unlink()
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-qm", "rm")
+    assert codes(audit.run_checks(tmp_path, pr_title="docs: x", base_ref="base")) == ["bump-too-small"]
+
+
+def test_without_manifest_plugin_version_decides_the_0x_rule(tmp_path):
+    files = plugin_files("1.0.0")
+    del files[".release-please-manifest.json"]
+    make_repo(tmp_path, files)
+    git(tmp_path, "tag", "base")
+    (tmp_path / "skills/a/SKILL.md").unlink()
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-qm", "rm")
+    found = audit.run_checks(tmp_path, pr_title="feat: x", base_ref="base")
+    assert codes(found) == ["bump-too-small"] and "needs major" in found[0].message
+
+
 def test_tag_order(tmp_path):
     make_repo(tmp_path, plugin_files(), ["x--v0.1.0", "x--v0.0.5"])
     assert "tag-order" in codes(audit.run_checks(tmp_path))
@@ -235,3 +268,4 @@ def test_release_as_stale_warns_once_tag_exists(tmp_path):
     assert "release-as-stale" not in codes(audit.run_checks(make_repo(tmp_path / "a", files)))
     found = audit.run_checks(make_repo(tmp_path / "b", files, tags=["x--v0.1.0"]))
     assert [f.level for f in found if f.code == "release-as-stale"] == ["warn"]
+
