@@ -1,0 +1,50 @@
+from pathlib import Path
+
+import pytest
+
+from detect import detect
+from recommend import recommend
+from render import config, manifest, write
+
+FIX = Path(__file__).resolve().parent / "fixtures"
+
+
+def rec_of(name):
+    return recommend(detect(FIX / name))
+
+
+def test_plugin_config():
+    c = config(rec_of("claude-plugin"), "demo")
+    pkg = c["packages"]["."]
+    assert c["bump-minor-pre-major"] is True and c["release-type"] == "simple"
+    assert {"type": "json", "path": ".claude-plugin/plugin.json", "jsonpath": "$.version"} in pkg["extra-files"]
+    assert pkg["include-component-in-tag"] is True and pkg["component"] == "demo" and pkg["tag-separator"] == "--"
+
+
+def test_plain_config_has_no_component():
+    pkg = config(rec_of("npm-app"), "x")["packages"]["."]
+    assert pkg["include-component-in-tag"] is False and "component" not in pkg
+
+
+def test_monorepo_config_and_manifest():
+    rec = rec_of("monorepo")
+    c = config(rec, "m")
+    assert set(c["packages"]) == {p["path"] for p in rec["packages"]}
+    for p in rec["packages"]:
+        e = c["packages"][p["path"]]
+        assert e["component"] == p["name"] and e["release-type"] == p["release_type"]
+        assert ("tag-separator" in e) == (p["tag_format"] == "{name}--v{version}")
+    assert set(manifest(rec)) == set(c["packages"])
+
+
+def test_manifest_single_and_none():
+    rec = {**rec_of("claude-plugin"), "start_version": None}
+    with pytest.raises(ValueError):
+        manifest(rec)
+    assert manifest(rec, current="1.2.3") == {".": "1.2.3"}
+    assert manifest({**rec, "start_version": "0.1.0"}, current="2.0.0") == {".": "2.0.0"}
+
+
+def test_write(tmp_path):
+    paths = write({**rec_of("npm-app"), "start_version": "0.1.0"}, "x", tmp_path)
+    assert all(p.exists() for p in paths) and len(paths) == 2

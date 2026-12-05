@@ -1,0 +1,21 @@
+name: version-audit
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: >-
+          python .release-steward/audit.py --pr-title "$TITLE" --pr-body "$BODY"
+          --base-ref "origin/${{ github.base_ref }}"
