@@ -111,6 +111,17 @@ def run_checks(root, pr_title=None, pr_body="", base_ref=None, plugin_version=No
         if not re.search(rf"^##\s+\[?{re.escape(current)}\]?(?![0-9A-Za-z.+-])", text, re.MULTILINE):
             add("fail", "changelog-missing", f"{path}/CHANGELOG.md has no heading for {current}")
 
+    cfg = _json(root / "release-please-config.json").get("packages", {})
+    tag_names = {t for t, _ in tags}
+    for path, pkg in cfg.items():
+        ver = pkg.get("release-as")
+        if not ver:
+            continue
+        prefix = f"{pkg.get('component', '')}{pkg.get('tag-separator', '-')}"             if pkg.get("include-component-in-tag") else ""
+        if f"{prefix}v{ver}" in tag_names:
+            add("warn", "release-as-stale",
+                f"{path}: release-as {ver} is already released; remove release-as in a follow-up PR")
+
     title = versions.title_bump(pr_title, pr_body) if pr_title is not None else None
     if pr_title is not None and title is None:
         add("fail", "title-format", f"PR title is not a Conventional Commit: {pr_title!r}")

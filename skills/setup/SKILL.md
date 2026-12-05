@@ -41,7 +41,7 @@ One message listing every change, then wait for an explicit OK. Approval of the 
 
 The guard hook activates once `release-please-config.json` exists next to the ADR and then blocks version edits, so the config files go last.
 
-1. Version source and `CHANGELOG.md` as listed.
+1. Version source as listed.
 2. `python "${CLAUDE_PLUGIN_ROOT}/scripts/vendor.py" --target "<target>"`
 3. Copy `${CLAUDE_PLUGIN_ROOT}/templates/release-please.yml` and `${CLAUDE_PLUGIN_ROOT}/templates/version-audit.yml` into `<target>/.github/workflows/` unchanged, except `branches: [main]` becomes the default branch from step 1.5. With the griffe yes, append to the `audit` job of `version-audit.yml` (run `griffe check --help` first; the flag is unverified):
    ```yaml
