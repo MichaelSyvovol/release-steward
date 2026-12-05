@@ -1,0 +1,11 @@
+{
+  "name": "release-steward-local",
+  "owner": {"name": "Michael Syvovol"},
+  "plugins": [
+    {
+      "name": "release-steward",
+      "source": "./",
+      "description": "Recommends a versioning scheme, records it as an ADR, and automates releases with an audit gate. Never publishes without the owner."
+    }
+  ]
+}
