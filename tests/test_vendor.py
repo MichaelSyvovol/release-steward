@@ -33,7 +33,7 @@ def test_templates():
     rp = (ROOT / "templates" / "release-please.yml").read_text()
     va = (ROOT / "templates" / "version-audit.yml").read_text()
     assert "fetch-depth: 0" in rp and "fetch-depth: 0" in va
-    assert "needs: audit" in rp and "release-please-action@v4" in rp
+    assert "needs: audit" in rp and "release-please-action@v5" in rp
     for text in (rp, va):
         for run in re.findall(r"run:(.*?)(?=\n\s*-|\n\S|\Z)", text, re.S):
             assert "${{" not in run
