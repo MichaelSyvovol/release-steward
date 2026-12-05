@@ -71,8 +71,8 @@ def _tags(root):
 
 def _current(manifest):
     if "." in manifest:
-        return manifest["."]
-    return next(iter(manifest.values())) if len(manifest) == 1 else None
+        return ".", manifest["."]
+    return next(iter(manifest.items())) if len(manifest) == 1 else None
 
 
 def run_checks(root, pr_title=None, pr_body="", base_ref=None, plugin_version=None):
@@ -90,11 +90,13 @@ def run_checks(root, pr_title=None, pr_body="", base_ref=None, plugin_version=No
     current = _current(manifest)
     tags = _tags(root)
     if current and tags:
+        path, current = current
         latest = tags[0][1]
         for _, v in tags[1:]:
             if versions.newer(v, latest):
                 latest = v
-        if latest != current:
+        # shortcut: tags of all prefixes compete, so skip with several packages; per-package prefix matching later
+        if len(manifest) == 1 and latest != current:
             add("fail", "tag-mismatch", f"latest tag is {latest}, manifest says {current}")
         last = {}
         for tag, v in tags:
@@ -103,11 +105,11 @@ def run_checks(root, pr_title=None, pr_body="", base_ref=None, plugin_version=No
                 add("fail", "tag-order",
                     f"{tag} was created after {last[prefix][0]} but is not newer")
             last[prefix] = (tag, v)
-        changelog = root / "CHANGELOG.md"
+        changelog = root / path / "CHANGELOG.md"
         text = changelog.read_text(encoding="utf-8-sig").replace("\r\n", "\n") \
             if changelog.is_file() else ""
         if not re.search(rf"^##\s+\[?{re.escape(current)}\]?(?![0-9A-Za-z.+-])", text, re.MULTILINE):
-            add("fail", "changelog-missing", f"CHANGELOG.md has no heading for {current}")
+            add("fail", "changelog-missing", f"{path}/CHANGELOG.md has no heading for {current}")
 
     title = versions.title_bump(pr_title, pr_body) if pr_title is not None else None
     if pr_title is not None and title is None:

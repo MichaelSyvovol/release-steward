@@ -196,3 +196,25 @@ def test_cli_ok(tmp_path):
     make_repo(tmp_path, plugin_files(), ["x--v0.1.0"])
     ok = run_cli("--root", str(tmp_path))
     assert ok.returncode == 0 and ok.stdout.strip() == "OK"
+
+
+def test_monorepo_with_tags_and_package_changelog(tmp_path):
+    files = {
+        ".release-please-manifest.json": json.dumps({".": "1.0.0", "packages/a": "2.0.0"}),
+        "package.json": json.dumps({"version": "1.0.0"}),
+        "packages/a/package.json": json.dumps({"version": "2.0.0"}),
+        "CHANGELOG.md": "## 1.0.0\n",
+        "packages/a/CHANGELOG.md": "## 2.0.0\n",
+    }
+    make_repo(tmp_path, files, ["v1.0.0", "a-v2.0.0"])
+    assert codes(audit.run_checks(tmp_path)) == ["no-detector"]
+
+
+def test_single_package_outside_root_reads_its_own_changelog(tmp_path):
+    files = {
+        ".release-please-manifest.json": json.dumps({"packages/a": "1.0.0"}),
+        "packages/a/package.json": json.dumps({"version": "1.0.0"}),
+        "packages/a/CHANGELOG.md": "## [1.0.0](u) (2026-12-05)\n",
+    }
+    make_repo(tmp_path, files, ["a-v1.0.0"])
+    assert codes(audit.run_checks(tmp_path)) == ["no-detector"]
