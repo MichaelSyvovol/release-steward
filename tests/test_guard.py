@@ -131,3 +131,12 @@ def test_fixture_package_json_editable(tmp_path):
     make_repo(tmp_path)
     assert run(tmp_path, "Edit", file_path="tests/fixtures/x/package.json",
                old_string='"0.1.0"', new_string='"0.2.0"') is None
+
+
+def test_adr_in_docs_decisions_activates(tmp_path):
+    make_repo(tmp_path, adopted=False)
+    (tmp_path / "release-please-config.json").write_text("{}", encoding="utf-8")
+    adr = tmp_path / "docs" / "decisions"
+    adr.mkdir(parents=True)
+    (adr / "0003-versioning-scheme.md").write_text("x", encoding="utf-8")
+    assert guard.adopted(tmp_path)

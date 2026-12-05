@@ -1,6 +1,6 @@
 ---
 name: audit
-description: Use when the owner asks to audit, check or verify a project's versions, tags, changelog or PR title, asks why the version-audit CI check failed, or asks whether versions have drifted. Accepts --dry-run (the audit never writes). Not for choosing a scheme (use assess) or shipping a release (use release).
+description: Use when the owner asks to audit, check or verify a project's versions, tags, changelog or PR title, asks whether a PR's version bump or Conventional Commit title is right (too small, bump-too-small), asks why the version-audit CI check failed, or asks whether versions have drifted. Accepts --dry-run (the audit never writes). Not for choosing a scheme (use assess) or shipping a release (use release).
 ---
 
 # Audit

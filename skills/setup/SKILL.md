@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Use when the owner asks to set up, wire in, adopt or automate versioning or releases in a project that already has a versioning-scheme ADR, or asks to add release-please, the version audit CI job or squash-only merging. Not for choosing a scheme (use assess) and never in a dry run.
+description: Use when the owner asks to set up releases, release automation or automatic versioning, to wire in or adopt a versioning scheme, or to add release-please, the version audit CI job or squash-only merging. Also the step after assess once its ADR is accepted. Never in a dry run.
 ---
 
 # Setup
@@ -12,14 +12,15 @@ Wires the scheme recorded in the project's versioning ADR into the repo: version
 ## Refuse when
 
 - The invocation or request contains `--dry-run`: say setup always writes, and offer `/release-steward:assess --dry-run` for a preview.
-- No `*versioning-scheme*.md` exists in the facts' `adr_dir` (or `docs/adr`): say the scheme is not decided and offer `/release-steward:assess`.
+- No `*versioning-scheme*.md` exists in the facts' `adr_dir` (or `docs/adr`): say the scheme is not decided yet and run the `assess` skill (`/release-steward:assess`) first; come back here once its ADR is accepted.
+- The ADR's front matter `status` is not `accepted`. If it is `proposed`, ask the owner to accept the decision; on a clear yes, change `status: proposed` to `status: accepted`, which is the only edit setup makes to the ADR. Any other answer or status: stop.
 
 ## 1. Collect (read-only)
 
 1. `python "${CLAUDE_PLUGIN_ROOT}/scripts/detect.py" --root "<target>"` and `python "${CLAUDE_PLUGIN_ROOT}/scripts/recommend.py" --root "<target>"`. If its `scheme`, `tag_format` or `release_type` disagrees with the ADR's Decision Outcome table, stop and show both.
-2. `<name>`: the `name` of the root manifest in the facts (`.claude-plugin/plugin.json` for plugins). `<current>`: the ADR's Start version when `start_version` is `null`, else omit `--current`.
+2. `<name>`: the `name` of the root manifest in the facts (`.claude-plugin/plugin.json` for plugins). `<current>`, single-package projects only: the ADR's Start version when `start_version` is `null`, else omit `--current`. Monorepos (`tag_format` `per-package`): never pass `--current`; v1 starts every package at `0.1.0` in `.release-please-manifest.json`.
 3. Config preview: `python "${CLAUDE_PLUGIN_ROOT}/scripts/render.py" --root "<target>" --name "<name>" [--current "<current>"] --dry-run`.
-4. `<plugin-version>`: `version` in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`, or `0.0.0` when it has none. Vendor preview: `python "${CLAUDE_PLUGIN_ROOT}/scripts/vendor.py" --target "<target>" --version "<plugin-version>" --dry-run`.
+4. Vendor preview: `python "${CLAUDE_PLUGIN_ROOT}/scripts/vendor.py" --target "<target>" --dry-run`. Do not pass `--version`: the script labels the copy with this plugin's own version, or `unversioned`.
 5. GitHub: `gh repo view --json nameWithOwner,visibility,defaultBranchRef`. If it fails, the repo has no GitHub remote (or `gh` is not signed in): skip the repo-settings step and say so.
 
 ## 2. Show the owner, then wait
@@ -31,7 +32,7 @@ One message listing every change, then wait for an explicit OK. Approval of the 
   2. `.release-steward/` files from the vendor preview.
   3. `.github/workflows/release-please.yml` and `.github/workflows/version-audit.yml`.
   4. `AGENTS.md` (append the rule below; create the file if absent).
-  5. `release-please-config.json` and `.release-please-manifest.json` with the preview's content.
+  5. `release-please-config.json` and `.release-please-manifest.json` with the preview's content. Monorepo: say that v1 sets every package to `0.1.0`, so packages that already have released versions need the owner to review `.release-please-manifest.json` before approving.
 - **Actions added to CI:** `googleapis/release-please-action@v4`, `actions/checkout@v4`, `actions/setup-python@v5`.
 - **griffe** (separate yes), only when `detector` is `griffe`: a CI step that installs `griffe` and compares the public API with the PR's base. Without a yes, the audit reports `UNVERIFIED` for this project.
 - **Repo setting** (separate yes): squash-only merge on `<nameWithOwner>`, so the Conventional Commit PR title becomes the commit release-please reads. Or: "skipped: no GitHub remote".
@@ -41,7 +42,7 @@ One message listing every change, then wait for an explicit OK. Approval of the 
 The guard hook activates once `release-please-config.json` exists next to the ADR and then blocks version edits, so the config files go last.
 
 1. Version source and `CHANGELOG.md` as listed.
-2. `python "${CLAUDE_PLUGIN_ROOT}/scripts/vendor.py" --target "<target>" --version "<plugin-version>"`
+2. `python "${CLAUDE_PLUGIN_ROOT}/scripts/vendor.py" --target "<target>"`
 3. Copy `${CLAUDE_PLUGIN_ROOT}/templates/release-please.yml` and `${CLAUDE_PLUGIN_ROOT}/templates/version-audit.yml` into `<target>/.github/workflows/` unchanged, except `branches: [main]` becomes the default branch from step 1.5. With the griffe yes, append to the `audit` job of `version-audit.yml` (run `griffe check --help` first; the flag is unverified):
    ```yaml
          - run: pip install griffe
@@ -68,6 +69,6 @@ Run `python "${CLAUDE_PLUGIN_ROOT}/scripts/audit.py" --root "<target>"` and show
 
 ## Rules
 
-- Never write a version that is not `start_version`, `<current>` or script output.
+- Never write a version that is not `start_version`, `<current>` or script output; never pass `--version` to `vendor.py`.
 - If a write fails midway, stop and report what was written; do not continue past a missing step, because the guard locks version fields once the config exists.
 - Answer in the language of the owner's latest message.

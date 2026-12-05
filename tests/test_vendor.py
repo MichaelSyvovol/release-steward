@@ -3,7 +3,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from vendor import vendor
+from vendor import plugin_version, vendor
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -39,3 +39,18 @@ def test_templates():
             assert "${{" not in run
         assert "permissions:" not in text.split("jobs:")[0]
     assert va.index("env:") < va.index("${{ github.event.pull_request.title }}") < va.index("run:")
+
+
+def test_plugin_version_label(tmp_path):
+    (tmp_path / ".claude-plugin").mkdir()
+    plugin = tmp_path / ".claude-plugin" / "plugin.json"
+    plugin.write_text('{"name": "release-steward"}', encoding="utf-8")
+    assert plugin_version(tmp_path) == "unversioned"
+    plugin.write_text('{"name": "release-steward", "version": "0.3.0"}', encoding="utf-8")
+    assert plugin_version(tmp_path) == "0.3.0"
+
+
+def test_cli_version_defaults_to_plugin_version(tmp_path):
+    subprocess.run([sys.executable, str(ROOT / "scripts" / "vendor.py"), "--target", str(tmp_path)],
+                   check=True, capture_output=True)
+    assert (tmp_path / ".release-steward" / "VERSION").read_text().strip() == plugin_version(ROOT)

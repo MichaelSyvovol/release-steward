@@ -4,6 +4,8 @@ import re
 import sys
 from pathlib import Path
 
+from detect import ADR_DIRS
+
 REASON_TAIL = (
     "Versions, tags and released changelog sections are written by release-please. "
     "Use the release-steward:release skill."
@@ -42,8 +44,8 @@ def repo_root(cwd):
 
 
 def adopted(root):
-    adr = root / "docs" / "adr"
-    return (root / "release-please-config.json").is_file() and adr.is_dir() and any(adr.glob("*versioning-scheme*.md"))
+    return (root / "release-please-config.json").is_file() and any(
+        any((root / d).glob("*versioning-scheme*.md")) for d in ADR_DIRS)
 
 
 def read(path):

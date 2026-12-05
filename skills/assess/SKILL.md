@@ -1,6 +1,6 @@
 ---
 name: assess
-description: Use when the owner asks which versioning scheme a project should use, wants its versioning assessed or decided, asks for a versioning ADR, or asks how a project should be versioned, tagged or released (SemVer, CalVer, marketing+build). Accepts --dry-run. Not for wiring the scheme in (use setup), checking drift (use audit) or shipping a release (use release).
+description: Use when the owner asks which versioning scheme a project should use, wants its versioning assessed or decided, asks for a versioning ADR, or asks how a project should be versioned, tagged or released (SemVer, CalVer, marketing+build). Accepts --dry-run. Also the first step when the owner asks to set up releases in a project with no versioning ADR; setup follows once the ADR is accepted. Not for checking drift (use audit) or shipping a release (use release).
 ---
 
 # Assess

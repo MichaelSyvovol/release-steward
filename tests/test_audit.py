@@ -218,3 +218,11 @@ def test_single_package_outside_root_reads_its_own_changelog(tmp_path):
     }
     make_repo(tmp_path, files, ["a-v1.0.0"])
     assert codes(audit.run_checks(tmp_path)) == ["no-detector"]
+
+
+def test_unversioned_vendored_copy_is_stale(tmp_path):
+    files = plugin_files()
+    files[".release-steward/VERSION"] = "unversioned\n"
+    make_repo(tmp_path, files, ["x--v0.1.0"])
+    found = audit.run_checks(tmp_path, plugin_version="0.2.0")
+    assert [(f.level, f.code) for f in found] == [("warn", "vendored-stale")]

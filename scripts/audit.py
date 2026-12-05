@@ -133,7 +133,7 @@ def run_checks(root, pr_title=None, pr_body="", base_ref=None, plugin_version=No
     if plugin_version and vendored.is_file():
         old = vendored.read_text(encoding="utf-8").strip()
         try:
-            stale = versions.newer(plugin_version, old)
+            stale = old == "unversioned" or versions.newer(plugin_version, old)
         except ValueError:
             stale = False
         if stale:
