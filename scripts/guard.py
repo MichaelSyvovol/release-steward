@@ -17,6 +17,7 @@ VERSION_RE = {
     "Cargo.toml": TOML_VERSION,
 }
 WHOLE_FILE = {".release-please-manifest.json", "version.txt"}
+TAG_LIKE = re.compile(r"(^|[-/:])v\d+\.\d+")
 RELEASED = re.compile(r"(?m)^## \[?\d")
 TAG_READ_FLAGS = {"-l", "--list", "--contains", "-v", "--verify", "-n", "--points-at", "--merged", "--no-merged"}
 ALWAYS_DENIED = {
@@ -54,47 +55,61 @@ def read(path):
 
 def edits_of(name, tool_input):
     if name == "MultiEdit":
-        return [(e.get("old_string", ""), e.get("new_string", "")) for e in tool_input.get("edits", [])]
-    return [(tool_input.get("old_string", ""), tool_input.get("new_string", ""))]
+        return tool_input.get("edits", [])
+    return [tool_input]
+
+
+def apply_edits(text, edits):
+    for e in edits:
+        old, new = e.get("old_string", ""), e.get("new_string", "")
+        if old:
+            text = text.replace(old, new, -1 if e.get("replace_all") else 1)
+    return text
+
+
+def tracked_paths(root):
+    manifest = read(root / ".release-please-manifest.json")
+    try:
+        pkgs = {"."} | set(json.loads(manifest))
+    except (TypeError, ValueError):
+        pkgs = {"."}
+    names = [*VERSION_RE, *WHOLE_FILE, "CHANGELOG.md"]
+    return {(f"{p}/" if p != "." else "") + n for p in pkgs for n in names}
 
 
 def check_file(name, tool_input, root, cwd):
     path = Path(tool_input.get("file_path", ""))
     path = path if path.is_absolute() else cwd / path
-    base = path.name
     try:
-        path.resolve().relative_to(root.resolve())
+        rel = path.resolve().relative_to(root.resolve()).as_posix()
     except ValueError:
         return None
+    base = path.name
+    # plugin.json lives in .claude-plugin/, so match by suffix within the tracked prefixes
+    if not any(rel == t or (t.endswith("plugin.json") and rel == t.replace("plugin.json", ".claude-plugin/plugin.json")) for t in tracked_paths(root)):
+        return None
     disk = read(path)
-    if base == "CHANGELOG.md":
-        if disk is None or not (m := RELEASED.search(disk)):
-            return None
-        if name == "Write":
-            new = tool_input.get("content", "")
-            n = RELEASED.search(new)
-            if not n or new[n.start():] != disk[m.start():]:
-                return deny("a Write that changes released sections of CHANGELOG.md")
-        elif any(o and disk.rfind(o) >= m.start() for o, _ in edits_of(name, tool_input)):
-            return deny("an edit inside a released section of CHANGELOG.md")
-        return None
-    version_re = VERSION_RE.get(base)
-    if base not in WHOLE_FILE and version_re is None:
-        return None
-    what = f"a hand-made version change in {base}"
     if name == "Write":
         new = tool_input.get("content", "")
         if disk is None:
-            return deny(what) if base in WHOLE_FILE else None
-        old = disk
+            return deny(f"creating {base}") if base in WHOLE_FILE else None
     else:
-        pairs = edits_of(name, tool_input)
-        if base in WHOLE_FILE:
-            return deny(what) if any(o != n for o, n in pairs) else None
-        return deny(what) if any(version_re.findall(o) != version_re.findall(n) for o, n in pairs) else None
+        if disk is None:
+            return None
+        new = apply_edits(disk, edits_of(name, tool_input))
+    if base == "CHANGELOG.md":
+        m = RELEASED.search(disk)
+        if not m:
+            return None
+        n = RELEASED.search(new)
+        if not n or new[n.start():] != disk[m.start():]:
+            return deny("a change to a released section of CHANGELOG.md")
+        return None
+    what = f"a hand-made version change in {base}"
     if base in WHOLE_FILE:
-        return deny(what) if old != new else None
-    return deny(what) if version_re.findall(old) != version_re.findall(new) else None
+        return deny(what) if disk != new else None
+    version_re = VERSION_RE[base]
+    return deny(what) if version_re.findall(disk) != version_re.findall(new) else None
 
 
 def check_segment(tokens):
@@ -108,12 +123,16 @@ def check_segment(tokens):
     if exe in ("bump2version", "bumpversion"):
         return deny(f"`{exe}`")
     if exe == "git":
-        if "-C" in rest:
-            rest = rest[rest.index("-C") + 2:]
+        while rest and rest[0].startswith("-"):
+            rest = rest[2:] if rest[0] in ("-c", "-C") else rest[1:]
         sub, args = (rest[0], rest[1:]) if rest else ("", [])
         if sub == "tag" and not TAG_READ_FLAGS & set(args) and any(not a.startswith("-") for a in args):
             return deny("creating a git tag by hand")
-        if sub == "push" and any(a in ("--tags", "--follow-tags") or "refs/tags/" in a for a in args):
+        if sub == "push" and any(
+            a in ("--tags", "--follow-tags", "--mirror", "tag") or "refs/tags/" in a
+            or (not a.startswith("-") and TAG_LIKE.search(a))
+            for a in args
+        ):
             return deny("pushing tags by hand")
         return None
     if exe == "poetry" and rest[:1] == ["version"] and any(not a.startswith("-") for a in rest[1:]):
@@ -150,6 +169,7 @@ def main():
         result = decide(event, Path(event.get("cwd") or "."))
     except Exception as exc:  # fail closed: a crashing guard must not let a bump through
         print(json.dumps(deny(f"guard crashed ({type(exc).__name__})")))
+        print(f"guard crashed: {exc!r}", file=sys.stderr)
         return 2
     if result:
         print(json.dumps(result))

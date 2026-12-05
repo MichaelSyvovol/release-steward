@@ -10,6 +10,8 @@ CASES = json.loads((Path(__file__).parent / "payloads" / "cases.json").read_text
 FILES = {
     ".claude-plugin/plugin.json": '{\n  "description": "a",\n  "version": "0.1.0"\n}\n',
     ".release-please-manifest.json": '{".": "0.1.0"}',
+    "pyproject.toml": '[project]\nname = "x"\nversion = "0.1.0"\n',
+    "tests/fixtures/x/package.json": '{"version": "0.1.0"}',
     "CHANGELOG.md": "# Changelog\n\nintro text\n\n## [0.1.0] - 2026-01-01\n\n- first thing\n",
 }
 
@@ -90,3 +92,42 @@ def test_main_silent_and_deny(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(ev)))
     assert guard.main() == 0
     assert capsys.readouterr().out == ""
+
+
+def run(root, tool, **tool_input):
+    return guard.decide({"tool_name": tool, "tool_input": tool_input, "cwd": str(root)}, root)
+
+
+@pytest.mark.parametrize("path,old,new", [
+    (".claude-plugin/plugin.json", "0.1.0", "0.2.0"),
+    ("pyproject.toml", '"0.1.0"', '"0.2.0"'),
+])
+def test_bare_version_value_denied(tmp_path, path, old, new):
+    make_repo(tmp_path)
+    assert run(tmp_path, "Edit", file_path=path, old_string=old, new_string=new)
+    assert run(tmp_path, "MultiEdit", file_path=path, edits=[{"old_string": old, "new_string": new}])
+
+
+def test_changelog_boundary_edit_denied_header_anchor_allowed(tmp_path):
+    make_repo(tmp_path)
+    H = "text\n\n## [0.1.0] - 2026-01-01\n\n"
+    assert run(tmp_path, "Edit", file_path="CHANGELOG.md", old_string=H + "- first", new_string=H + "- changed")
+    assert run(tmp_path, "Edit", file_path="CHANGELOG.md", old_string="text\n\n## [0.1.0]",
+               new_string="text\n\n## [0.1.1]")
+    assert run(tmp_path, "Edit", file_path="CHANGELOG.md", old_string="intro text\n\n## [0.1.0]",
+               new_string="intro text\n\nnotes\n\n## [0.1.0]") is None
+
+
+@pytest.mark.parametrize("cmd", [
+    "git push origin tag v1.0.0", "git -c k=v tag v1", "git --no-pager tag v1",
+    "git push --mirror", "git push origin v1.0.0",
+])
+def test_more_tag_forms_denied(tmp_path, cmd):
+    make_repo(tmp_path)
+    assert run(tmp_path, "Bash", command=cmd)
+
+
+def test_fixture_package_json_editable(tmp_path):
+    make_repo(tmp_path)
+    assert run(tmp_path, "Edit", file_path="tests/fixtures/x/package.json",
+               old_string='"0.1.0"', new_string='"0.2.0"') is None
