@@ -152,8 +152,10 @@ def run_checks(root, pr_title=None, pr_body="", base_ref=None, plugin_version=No
     if pr_title is not None and title is None:
         add("fail", "title-format", f"PR title is not a Conventional Commit: {pr_title!r}")
 
-    r = _git(root, "rev-parse", "--verify", "-q", "--end-of-options", f"{base_ref}^{{commit}}") if base_ref else None
-    if base_ref and (r is None or r.returncode):
+    if base_ref and base_ref.startswith("-"):
+        add("fail", "base-ref-missing", f"base ref {base_ref!r} starts with '-', so it is not a ref name")
+    elif base_ref and ((r := _git(root, "rev-parse", "--verify", "-q", f"{base_ref}^{{commit}}")) is None
+                       or r.returncode):
         add("fail", "base-ref-missing",
             f"base ref {base_ref!r} not found (shallow clone? fetch it first)")
     elif (root / PLUGIN_JSON).is_file():

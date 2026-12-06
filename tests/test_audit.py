@@ -343,11 +343,7 @@ def test_base_ref_without_git_fails_cleanly(tmp_path, monkeypatch):
     assert codes(found) == ["base-ref-missing"]
 
 
-def test_base_ref_passed_after_end_of_options(tmp_path, monkeypatch):
+def test_base_ref_starting_with_dash_is_rejected(tmp_path):
     make_repo(tmp_path, plugin_files(), ["x--v0.1.0"])
-    calls = []
-    real = audit._git
-    monkeypatch.setattr(audit, "_git", lambda root, *args: calls.append(args) or real(root, *args))
-    audit.run_checks(tmp_path, pr_title="feat: x", base_ref="--all")
-    rev = next(a for a in calls if a[0] == "rev-parse")
-    assert rev[rev.index("--end-of-options") + 1] == "--all^{commit}"
+    found = audit.run_checks(tmp_path, pr_title="feat: x", base_ref="--all")
+    assert codes(found) == ["base-ref-missing"] and "starts with '-'" in found[0].message
