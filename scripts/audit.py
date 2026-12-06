@@ -39,7 +39,7 @@ def _pyproject_version(path):
         import tomllib
     except ImportError:
         # shortcut: first `version =` after [project], no multi-line strings; drop on 3.11+ only
-        m = re.search(r'^\[project\]\s*$(?:(?!^\[).)*?^version\s*=\s*"([^"]+)"', text,
+        m = re.search(r'^\[project\]\s*$(?:(?!^\[).)*?^version\s*=\s*["\']([^"\']+)["\']', text,
                       re.MULTILINE | re.DOTALL)
         return m[1] if m else None
     return tomllib.loads(text).get("project", {}).get("version")
@@ -48,11 +48,12 @@ def _pyproject_version(path):
 def _declared_versions(pkg):
     """(file, version) pairs found under one package directory."""
     out = []
-    v = _json(pkg / PLUGIN_JSON).get("version")
-    if v:
+    plugin_json = _json(pkg / PLUGIN_JSON)
+    if v := plugin_json.get("version"):
         out.append((PLUGIN_JSON, v))
+    name = plugin_json.get("name")
     for plugin in _json(pkg / ".claude-plugin/marketplace.json").get("plugins", []):
-        if plugin.get("version"):
+        if plugin.get("version") and (name is None or plugin.get("name") == name):
             out.append((".claude-plugin/marketplace.json", plugin["version"]))
     v = _json(pkg / "package.json").get("version")
     if v:
@@ -66,7 +67,50 @@ def _tags(root):
     r = _git(root, "tag", "--sort=creatordate")
     if r is None or r.returncode:
         return []
-    return [(t, versions.tag_version(t)) for t in r.stdout.split() if versions.tag_version(t)]
+    return r.stdout.split()
+
+
+def _tag_prefix(pkg):
+    return f"{pkg.get('component', '')}{pkg.get('tag-separator', '-')}" if pkg.get("include-component-in-tag") else ""
+
+
+def _own_tags(tags, prefix):
+    """(tag, version) for tags named {prefix}v{X.Y.Z}; prefix None accepts any prefix."""
+    out = []
+    for tag in tags:
+        v = versions.tag_version(tag)
+        if v is None or (prefix is not None and tag != f"{prefix}v{v}"):
+            continue
+        try:
+            versions.parse(v)
+        except ValueError:
+            continue
+        out.append((tag, v))
+    return out
+
+
+def _check_tags(add, root, path, current, tags):
+    latest = tags[0][1]
+    for _, v in tags[1:]:
+        if versions.newer(v, latest):
+            latest = v
+    # The manifest may lead the tag: CI audits main before release-please tags the merged release PR.
+    try:
+        if versions.newer(latest, current):
+            add("fail", "tag-mismatch", f"{path}: latest tag is {latest}, newer than manifest {current}")
+    except ValueError:
+        pass
+    last = {}
+    for tag, v in tags:
+        major, minor, *_ = versions.parse(v)
+        line = (tag[:-len(v)], major, minor)
+        if line in last and not versions.newer(v, last[line][1]):
+            add("fail", "tag-order", f"{tag} was created after {last[line][0]} but is not newer")
+        last[line] = (tag, v)
+    changelog = root / path / "CHANGELOG.md"
+    text = changelog.read_text(encoding="utf-8-sig").replace("\r\n", "\n") if changelog.is_file() else ""
+    if not re.search(rf"^##\s+\[?{re.escape(current)}\]?(?![0-9A-Za-z.+-])", text, re.MULTILINE):
+        add("fail", "changelog-missing", f"{path}/CHANGELOG.md has no heading for {current}")
 
 
 def _current(manifest):
@@ -87,47 +131,29 @@ def run_checks(root, pr_title=None, pr_body="", base_ref=None, plugin_version=No
                 add("fail", "manifest-mismatch",
                     f"{path}: {name} is {found}, manifest says {expected}")
 
-    path, current = _current(manifest) or (None, None)
+    current = (_current(manifest) or (None, None))[1]
     tags = _tags(root)
-    if current and tags:
-        latest = tags[0][1]
-        for _, v in tags[1:]:
-            if versions.newer(v, latest):
-                latest = v
-        # shortcut: tags of all prefixes compete, so skip with several packages; per-package prefix matching later
-        # The manifest may lead the tag: CI audits main before release-please tags the merged release PR.
-        if len(manifest) == 1 and versions.newer(latest, current):
-            add("fail", "tag-mismatch", f"latest tag is {latest}, newer than manifest {current}")
-        last = {}
-        for tag, v in tags:
-            prefix = tag[:-len(v)]
-            if prefix in last and not versions.newer(v, last[prefix][1]):
-                add("fail", "tag-order",
-                    f"{tag} was created after {last[prefix][0]} but is not newer")
-            last[prefix] = (tag, v)
-        changelog = root / path / "CHANGELOG.md"
-        text = changelog.read_text(encoding="utf-8-sig").replace("\r\n", "\n") \
-            if changelog.is_file() else ""
-        if not re.search(rf"^##\s+\[?{re.escape(current)}\]?(?![0-9A-Za-z.+-])", text, re.MULTILINE):
-            add("fail", "changelog-missing", f"{path}/CHANGELOG.md has no heading for {current}")
-
     cfg = _json(root / "release-please-config.json").get("packages", {})
-    tag_names = {t for t, _ in tags}
+    # Without a config only a single package can own the tags, whatever their prefix.
+    prefixes = ({p: _tag_prefix(cfg.get(p, {})) for p in manifest} if cfg
+                else {p: None for p in manifest} if len(manifest) == 1 else {})
+    for path, prefix in prefixes.items():
+        if own := _own_tags(tags, prefix):
+            _check_tags(add, root, path, manifest[path], own)
+
+    tag_names = set(tags)
     for path, pkg in cfg.items():
         ver = pkg.get("release-as")
-        if not ver:
-            continue
-        prefix = (f"{pkg.get('component', '')}{pkg.get('tag-separator', '-')}"
-                  if pkg.get("include-component-in-tag") else "")
-        if f"{prefix}v{ver}" in tag_names:
-            add("warn", "release-as-stale",
+        if ver and f"{_tag_prefix(pkg)}v{ver}" in tag_names:
+            add("fail", "release-as-stale",
                 f"{path}: release-as {ver} is already released; remove release-as in a follow-up PR")
 
     title = versions.title_bump(pr_title, pr_body) if pr_title is not None else None
     if pr_title is not None and title is None:
         add("fail", "title-format", f"PR title is not a Conventional Commit: {pr_title!r}")
 
-    if base_ref and _git(root, "rev-parse", "--verify", "-q", f"{base_ref}^{{commit}}").returncode:
+    r = _git(root, "rev-parse", "--verify", "-q", "--end-of-options", f"{base_ref}^{{commit}}") if base_ref else None
+    if base_ref and (r is None or r.returncode):
         add("fail", "base-ref-missing",
             f"base ref {base_ref!r} not found (shallow clone? fetch it first)")
     elif (root / PLUGIN_JSON).is_file():
