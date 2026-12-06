@@ -1,6 +1,6 @@
 {
   "name": "release-steward",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Recommends a versioning scheme, records it as an ADR, and automates releases with an audit gate. Never publishes without the owner.",
   "license": "MIT",
   "author": {

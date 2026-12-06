@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/MichaelSyvovol/release-steward/compare/release-steward--v0.1.0...release-steward--v0.1.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **templates:** use Node 24 checkout and setup-python actions ([#4](https://github.com/MichaelSyvovol/release-steward/issues/4)) ([b5b39a4](https://github.com/MichaelSyvovol/release-steward/commit/b5b39a410230baf8f1836bc0e059edd4e9f835cb))
+
 ## [0.1.0](https://github.com/MichaelSyvovol/release-steward/compare/release-steward--v0.1.0...release-steward--v0.1.0) (2026-12-06)
 
 
