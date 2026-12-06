@@ -1,0 +1,20 @@
+{
+  "release-type": "simple",
+  "bump-minor-pre-major": true,
+  "packages": {
+    ".": {
+      "package-name": "release-steward",
+      "extra-files": [
+        {
+          "type": "json",
+          "path": ".claude-plugin/plugin.json",
+          "jsonpath": "$.version"
+        }
+      ],
+      "include-component-in-tag": true,
+      "component": "release-steward",
+      "tag-separator": "--",
+      "release-as": "0.1.0"
+    }
+  }
+}

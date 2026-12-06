@@ -1,0 +1,10 @@
+{
+  "claude-plugin": {"product_type": "Claude Code plugin", "scheme": "semver", "tag_format": "{name}--v{version}", "release_type": "simple", "detector": "plugin-surface", "start_version": "0.1.0"},
+  "monorepo": {"product_type": "Monorepo", "scheme": "semver", "tag_format": "per-package", "release_type": null, "detector": null, "start_version": "0.1.0",
+    "packages": [
+      {"path": "packages/lib", "name": "lib", "tag_format": "{name}-v{version}", "release_type": "node"},
+      {"path": "packages/tool", "name": "tool", "tag_format": "{name}--v{version}", "release_type": "simple"}]},
+  "unity-game": {"product_type": "Unity or mobile game", "scheme": "marketing+build", "tag_format": "v{version}", "release_type": "simple", "detector": null, "start_version": null},
+  "npm-app": {"product_type": "Private npm package or web app", "scheme": "semver", "tag_format": "v{version}", "release_type": "node", "detector": null, "start_version": null},
+  "python-library": {"product_type": "Python library", "scheme": "semver", "tag_format": "v{version}", "release_type": "python", "detector": "griffe", "start_version": "0.1.0"}
+}
