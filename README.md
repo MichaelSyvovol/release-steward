@@ -1,5 +1,7 @@
 # release-steward
 
+![release-steward banner](assets/github-social-preview.jpg)
+
 A Claude Code plugin that recommends a versioning scheme for a project, records the decision as an ADR, and automates releases with an audit gate. Versions, tags and changelogs come from release-please; the owner approves every release by merging its release PR. The plugin never publishes on its own.
 
 ## Install
