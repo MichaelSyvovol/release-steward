@@ -276,6 +276,3 @@ def main():
         print(json.dumps(result))
     return 0
 
-
-if __name__ == "__main__":
-    sys.exit(main())
