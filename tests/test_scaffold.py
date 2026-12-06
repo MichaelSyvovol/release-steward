@@ -9,5 +9,5 @@ def test_manifests_are_valid():
     market = json.loads((ROOT / ".claude-plugin/marketplace.json").read_text(encoding="utf-8"))
     assert plugin["name"] == "release-steward"
     assert plugin["version"] == "0.1.0"
-    assert market["name"] == "release-steward-local"
+    assert market["name"] == "release-steward"
     assert market["plugins"][0]["source"] == "./"

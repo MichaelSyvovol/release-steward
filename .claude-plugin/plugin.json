@@ -3,5 +3,16 @@
   "version": "0.1.0",
   "description": "Recommends a versioning scheme, records it as an ADR, and automates releases with an audit gate. Never publishes without the owner.",
   "license": "MIT",
-  "author": {"name": "Michael Syvovol"}
+  "author": {
+    "name": "Michael Syvovol"
+  },
+  "homepage": "https://github.com/MichaelSyvovol/release-steward",
+  "repository": "https://github.com/MichaelSyvovol/release-steward",
+  "keywords": [
+    "versioning",
+    "semver",
+    "release-please",
+    "changelog",
+    "adr"
+  ]
 }
