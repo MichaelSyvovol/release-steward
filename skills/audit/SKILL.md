@@ -29,7 +29,7 @@ Runs the deterministic release audit and explains each finding. The script is th
 | `title-format` | fail | PR title is not a Conventional Commit | Propose a title (`gh pr edit <n> --title "<title>"`). |
 | `bump-too-small` | fail | The plugin surface diff needs a larger bump than the PR title gives | Propose a title that gives at least the detected bump (`feat:` for minor, `<type>!:` for major). Never argue the detector down. |
 | `base-ref-missing` | fail | The base ref is not in the clone | `git fetch origin <base>` and run again. |
-| `release-as-stale` | warn | `release-please-config.json` still pins `release-as` to a version whose tag exists | Remove `release-as` from `release-please-config.json` in a follow-up PR; otherwise release-please keeps proposing that version. |
+| `release-as-stale` | fail | `release-please-config.json` still pins `release-as` to a version whose tag exists, so release-please would propose that version again | Remove `release-as` from `release-please-config.json` in a follow-up PR. |
 | `vendored-stale` | warn | `.release-steward/` is older than the installed plugin | Re-vendor with the `setup` skill's vendor step. |
 | `no-detector` | unverified | No breaking-change detector ran for this project type | Not a failure: the PR title alone decides the bump. Say so. |
 

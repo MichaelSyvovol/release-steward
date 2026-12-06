@@ -8,7 +8,7 @@ decision-makers: Michael Syvovol
 
 ## Context and Problem Statement
 
-release-steward is a Claude Code plugin (skills, hooks, Python scripts) consumed by installing it from a marketplace. Its manifest `.claude-plugin/plugin.json` has no `version` field today, there are no release tags, and CI is `.github/workflows/ci.yml`. The plugin's public surface is its skills, hooks and script CLIs. Which scheme identifies and controls its releases?
+release-steward is a Claude Code plugin (skills, hooks, Python scripts) consumed by installing it from a marketplace. Its manifest `.claude-plugin/plugin.json` has no `version` field today, there are no release tags, and CI is `.github/workflows/ci.yml`. The plugin's public surface is its skills, hooks and script CLIs. The plugin-surface detector covers skills, agents, commands, hooks and the plugin name only; it does not detect changes to script CLIs or to skill behaviour, so for those the PR title is the floor. Which scheme identifies and controls its releases?
 
 ## Decision Drivers
 

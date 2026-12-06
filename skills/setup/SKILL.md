@@ -13,6 +13,7 @@ Wires the scheme recorded in the project's versioning ADR into the repo: version
 
 - The invocation or request contains `--dry-run`: say setup always writes, and offer `/release-steward:assess --dry-run` for a preview.
 - No `*versioning-scheme*.md` exists in the facts' `adr_dir` (or `docs/adr`): say the scheme is not decided yet and run the `assess` skill (`/release-steward:assess`) first; come back here once its ADR is accepted.
+- Monorepo (`tag_format` `per-package`) where any package already has a version in the facts' `manifests` or any release tag exists in the facts' `tags`: say the v1 renderer cannot map per-package versions (it starts every package at `0.1.0`), so it would overwrite released versions. Stop without writing.
 - The ADR's front matter `status` is not `accepted`. If it is `proposed`, ask the owner to accept the decision; on a clear yes, change `status: proposed` to `status: accepted`, which is the only edit setup makes to the ADR. Any other answer or status: stop.
 
 ## 1. Collect (read-only)
@@ -32,7 +33,7 @@ One message listing every change, then wait for an explicit OK. Approval of the 
   2. `.release-steward/` files from the vendor preview.
   3. `.github/workflows/release-please.yml` and `.github/workflows/version-audit.yml`.
   4. `AGENTS.md` (append the rule below; create the file if absent).
-  5. `release-please-config.json` and `.release-please-manifest.json` with the preview's content. Monorepo: say that v1 sets every package to `0.1.0`, so packages that already have released versions need the owner to review `.release-please-manifest.json` before approving.
+  5. `release-please-config.json` and `.release-please-manifest.json` with the preview's content. Monorepo: say that v1 sets every package to `0.1.0`.
 - **Actions added to CI:** `googleapis/release-please-action@v5`, `actions/checkout@v4`, `actions/setup-python@v5`.
 - **griffe** (separate yes), only when `detector` is `griffe`: a CI step that installs `griffe` and compares the public API with the PR's base. Without a yes, the audit reports `UNVERIFIED` for this project.
 - **Repo setting** (separate yes): squash-only merge on `<nameWithOwner>`, with the PR title and body as the squash commit's title and message, so the audited Conventional Commit title becomes the commit release-please reads. Or: "skipped: no GitHub remote".
@@ -60,7 +61,7 @@ The guard hook activates once `release-please-config.json` exists next to the AD
    - Releases go through the `release-steward:release` skill; the owner merges the release PR.
    - Scheme and reasons: `<ADR path>`.
    ```
-5. `python "${CLAUDE_PLUGIN_ROOT}/scripts/render.py" --root "<target>" --name "<name>"`, plus `--current "<current>"` for single-package projects only. The config carries `release-as` for every package whose tag does not exist yet, so the first release is exactly the manifest version; `audit` warns `release-as-stale` once that tag exists, and the owner then removes `release-as` in a follow-up PR.
+5. `python "${CLAUDE_PLUGIN_ROOT}/scripts/render.py" --root "<target>" --name "<name>"`, plus `--current "<current>"` for single-package projects only. The config carries `release-as` for every package whose tag does not exist yet, so the first release is exactly the manifest version; `audit` fails with `release-as-stale` once that tag exists, and the owner then removes `release-as` in a follow-up PR.
 6. With the squash-only yes: `gh api -X PATCH repos/{owner}/{repo} -F allow_merge_commit=false -F allow_rebase_merge=false -F allow_squash_merge=true -f squash_merge_commit_title=PR_TITLE -f squash_merge_commit_message=PR_BODY`
 7. With the Actions-PR yes: `gh api -X PUT repos/{owner}/{repo}/actions/permissions/workflow -F can_approve_pull_request_reviews=true`. The endpoint and field are unverified until the first real run: if the call fails or release-please still cannot open its PR, say so and point the owner to Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests".
 8. Visibility `PUBLIC`: offer to make the `audit` check required (separate yes). `PRIVATE`: say branch protection is unavailable on a free private repo, so the CI check is advisory and `/release-steward:release` is the gate.
