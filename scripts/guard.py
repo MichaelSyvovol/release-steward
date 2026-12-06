@@ -1,8 +1,32 @@
 """PreToolUse guard: blocks hand-made version bumps, released-changelog edits and tags."""
+import sys
+
+REASON_TAIL = (
+    "Versions, tags and released changelog sections are written by release-please. "
+    "Use the release-steward:release skill."
+)
+
+
+def crashed(exc):
+    """Deny without imports, exit 0: an exit 2 would make `python3 ... || python ...` re-run and fail open on 127."""
+    print('{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", '
+          f'"permissionDecisionReason": "Blocked: guard crashed ({type(exc).__name__}). {REASON_TAIL}"}}}}')
+    print(f"guard crashed: {exc!r}", file=sys.stderr)
+    return 0
+
+
+# Entry point before the imports, so a failing import (or any load error) still denies.
+if __name__ == "__main__":
+    try:
+        import guard
+        code = guard.main()
+    except Exception as exc:
+        code = crashed(exc)
+    sys.exit(code)
+
 import json
 import re
 import subprocess
-import sys
 from pathlib import Path, PurePosixPath
 
 try:
@@ -12,10 +36,6 @@ except ImportError:  # Python 3.10
 
 from detect import ADR_DIRS
 
-REASON_TAIL = (
-    "Versions, tags and released changelog sections are written by release-please. "
-    "Use the release-steward:release skill."
-)
 JSON_VERSION = re.compile(r'"version"\s*:\s*"([^"]*)"')
 TOML_TABLES = ("project", "tool.poetry", "package")
 TOML_HEADER = re.compile(r"^\s*\[([^\[\]]+)\]\s*(#.*)?$")
@@ -23,9 +43,9 @@ TOML_VERSION = re.compile(r"""^\s*version\s*=\s*["']([^"']*)["']""")
 VERSION_FILES = {"plugin.json", "package.json", "pyproject.toml", "Cargo.toml"}
 WHOLE_FILE = {".release-please-manifest.json", "version.txt"}
 RELEASED = re.compile(r"(?m)^##\s+\[?v?\d+\.\d+\.\d+")
-TAG_READ_FLAGS = {"-l", "--list", "-v", "--verify", "-n"}
-TAG_READ_VALUE_FLAGS = {"--format", "--sort", "--contains", "--no-contains", "--merged", "--no-merged",
-                        "--points-at", "--column", "--color"}
+TAG_READ_FLAGS = {"-l", "--list", "-n", "-v", "--verify", "--contains", "--no-contains", "--merged", "--no-merged",
+                  "--points-at"}
+TAG_VALUE_FLAGS = {"--sort", "--format"}  # formatting only: with a tag name they still create it
 YARN_CLASSIC_BUMPS = {"--major", "--minor", "--patch", "--premajor", "--preminor", "--prepatch", "--prerelease"}
 ALWAYS_DENIED = {("cargo", "set-version"), ("gh", "release", "create")}
 
@@ -176,12 +196,10 @@ def check_git_tag(args):
         flag = a.split("=", 1)[0]
         if flag in ("-d", "--delete"):
             return deny("deleting a git tag by hand")
-        if flag in TAG_READ_VALUE_FLAGS:
+        if flag in TAG_READ_FLAGS or re.fullmatch(r"-n\d+", a):
             read = True
-            if "=" not in a:
-                next(it, None)
-        elif flag in TAG_READ_FLAGS or re.fullmatch(r"-n\d+", a):
-            read = True
+        elif a in TAG_VALUE_FLAGS:
+            next(it, None)
         elif not a.startswith("-"):
             positional = True
     return deny("creating a git tag by hand") if positional and not read else None
@@ -191,9 +209,11 @@ def check_git_push(args, root):
     if any(a in ("--tags", "--follow-tags", "--mirror", "tag") or "refs/tags/" in a for a in args):
         return deny("pushing tags by hand")
     refspecs = [a for a in args if not a.startswith("-")][1:]
-    sources = (r.lstrip("+").split(":", 1)[0] for r in refspecs)
-    if any(src and is_local_tag(root, src) for src in sources):
-        return deny("pushing tags by hand")
+    deleting = "-d" in args or "--delete" in args
+    # the source names what is pushed; an empty source (":dst") or --delete names a remote ref to delete
+    names = (r if deleting else (r.lstrip("+").partition(":")[0] or r.partition(":")[2]) for r in refspecs)
+    if any(n and is_local_tag(root, n) for n in names):
+        return deny("pushing or deleting tags by hand")
     return None
 
 
@@ -251,9 +271,7 @@ def main():
         event = json.loads(sys.stdin.read())
         result = decide(event, Path(event.get("cwd") or "."))
     except Exception as exc:  # fail closed: a crashing guard must not let a bump through
-        print(json.dumps(deny(f"guard crashed ({type(exc).__name__})")))
-        print(f"guard crashed: {exc!r}", file=sys.stderr)
-        return 2
+        return crashed(exc)
     if result:
         print(json.dumps(result))
     return 0

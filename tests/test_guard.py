@@ -80,7 +80,7 @@ def test_write_changelog_new_section_denied_same_released_ok(tmp_path):
 
 def test_main_invalid_stdin(monkeypatch, capsys):
     monkeypatch.setattr("sys.stdin", io.StringIO("not json"))
-    assert guard.main() == 2
+    assert guard.main() == 0
     assert json.loads(capsys.readouterr().out)["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
@@ -265,3 +265,40 @@ def test_symlink_uses_resolved_name(tmp_path):
     except OSError:
         pytest.skip("symlinks not permitted")
     assert run(tmp_path, "Edit", file_path="link.json", old_string="0.1.0", new_string="0.2.0")
+
+
+def test_import_failure_denies_with_exit_0(tmp_path):
+    import shutil
+    import sys
+    script = tmp_path / "guard.py"
+    shutil.copy(Path(guard.__file__), script)  # no detect.py next to it
+    r = subprocess.run([sys.executable, str(script)], input="{}", capture_output=True, encoding="utf-8")
+    assert r.returncode == 0
+    out = json.loads(r.stdout)["hookSpecificOutput"]
+    assert out["permissionDecision"] == "deny" and "ModuleNotFoundError" in out["permissionDecisionReason"]
+    assert "guard crashed" in r.stderr
+
+
+@pytest.mark.parametrize("cmd,denied", [
+    ("git tag --sort=refname v9.9.9", True),
+    ("git tag --column v1", True),
+    ("git tag --color v1", True),
+    ("git tag --format x v1", True),
+    ("git tag --sort=refname -l", False),
+    ("git tag --contains HEAD", False),
+])
+def test_tag_formatting_options_do_not_make_a_read(tmp_path, cmd, denied):
+    make_repo(tmp_path)
+    assert bool(run(tmp_path, "Bash", command=cmd)) is denied
+
+
+def test_push_deleting_remote_tag_denied(tmp_path):
+    make_repo(tmp_path)
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-qm", "init")
+    git(tmp_path, "tag", "v1.0.0")
+    assert run(tmp_path, "Bash", command="git push origin :v1.0.0")
+    assert run(tmp_path, "Bash", command="git push origin --delete v1.0.0")
+    assert run(tmp_path, "Bash", command="git push origin :refs/tags/v2.0.0")
+    assert run(tmp_path, "Bash", command="git push origin :old-branch") is None
