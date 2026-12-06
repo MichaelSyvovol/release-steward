@@ -25,5 +25,16 @@
   {"name": "npm version", "deny": true, "tool_name": "PowerShell", "tool_input": {"command": "npm version patch"}},
   {"name": "poetry print", "deny": false, "tool_name": "Bash", "tool_input": {"command": "poetry version"}},
   {"name": "poetry set", "deny": true, "tool_name": "Bash", "tool_input": {"command": "poetry version minor"}},
-  {"name": "gh release", "deny": true, "tool_name": "Bash", "tool_input": {"command": "ls | gh release create v1"}}
+  {"name": "gh release", "deny": true, "tool_name": "Bash", "tool_input": {"command": "ls | gh release create v1"}},
+  {"name": "push version-like branch", "deny": false, "tool_name": "Bash", "tool_input": {"command": "git push origin feat/v2.0-api"}},
+  {"name": "push release branch", "deny": false, "tool_name": "Bash", "tool_input": {"command": "git push -u origin release/v1.2"}},
+  {"name": "tag format", "deny": false, "tool_name": "Bash", "tool_input": {"command": "git tag --format %(refname:short)"}},
+  {"name": "tag sort", "deny": false, "tool_name": "Bash", "tool_input": {"command": "git tag --sort -v:refname"}},
+  {"name": "tag points-at", "deny": false, "tool_name": "Bash", "tool_input": {"command": "git tag --points-at HEAD"}},
+  {"name": "tag merged eq", "deny": false, "tool_name": "Bash", "tool_input": {"command": "git tag --merged=main"}},
+  {"name": "tag delete", "deny": true, "tool_name": "Bash", "tool_input": {"command": "git tag -d v1.0.0"}},
+  {"name": "npm version read", "deny": false, "tool_name": "Bash", "tool_input": {"command": "npm version"}},
+  {"name": "npm version json", "deny": false, "tool_name": "Bash", "tool_input": {"command": "npm version --json"}},
+  {"name": "pnpm version set", "deny": true, "tool_name": "Bash", "tool_input": {"command": "pnpm version 1.2.3"}},
+  {"name": "yarn classic bump flag", "deny": true, "tool_name": "Bash", "tool_input": {"command": "yarn version --minor"}}
 ]

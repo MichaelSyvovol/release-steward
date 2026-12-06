@@ -1,8 +1,14 @@
 """PreToolUse guard: blocks hand-made version bumps, released-changelog edits and tags."""
 import json
 import re
+import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+
+try:
+    import tomllib
+except ImportError:  # Python 3.10
+    tomllib = None
 
 from detect import ADR_DIRS
 
@@ -10,22 +16,18 @@ REASON_TAIL = (
     "Versions, tags and released changelog sections are written by release-please. "
     "Use the release-steward:release skill."
 )
-JSON_VERSION = re.compile(r'"version"\s*:\s*"[^"]*"')
-TOML_VERSION = re.compile(r"(?m)^version\s*=\s*[\"'][^\"']*[\"']")
-VERSION_RE = {
-    "plugin.json": JSON_VERSION,
-    "package.json": JSON_VERSION,
-    "pyproject.toml": TOML_VERSION,
-    "Cargo.toml": TOML_VERSION,
-}
+JSON_VERSION = re.compile(r'"version"\s*:\s*"([^"]*)"')
+TOML_TABLES = ("project", "tool.poetry", "package")
+TOML_HEADER = re.compile(r"^\s*\[([^\[\]]+)\]\s*(#.*)?$")
+TOML_VERSION = re.compile(r"""^\s*version\s*=\s*["']([^"']*)["']""")
+VERSION_FILES = {"plugin.json", "package.json", "pyproject.toml", "Cargo.toml"}
 WHOLE_FILE = {".release-please-manifest.json", "version.txt"}
-TAG_LIKE = re.compile(r"(^|[-/:])v\d+\.\d+")
-RELEASED = re.compile(r"(?m)^## \[?\d")
-TAG_READ_FLAGS = {"-l", "--list", "--contains", "-v", "--verify", "-n", "--points-at", "--merged", "--no-merged"}
-ALWAYS_DENIED = {
-    ("npm", "version"), ("pnpm", "version"), ("yarn", "version"),
-    ("cargo", "set-version"), ("gh", "release", "create"),
-}
+RELEASED = re.compile(r"(?m)^##\s+\[?v?\d+\.\d+\.\d+")
+TAG_READ_FLAGS = {"-l", "--list", "-v", "--verify", "-n"}
+TAG_READ_VALUE_FLAGS = {"--format", "--sort", "--contains", "--no-contains", "--merged", "--no-merged",
+                        "--points-at", "--column", "--color"}
+YARN_CLASSIC_BUMPS = {"--major", "--minor", "--patch", "--premajor", "--preminor", "--prepatch", "--prerelease"}
+ALWAYS_DENIED = {("cargo", "set-version"), ("gh", "release", "create")}
 
 
 def deny(what):
@@ -61,9 +63,13 @@ def edits_of(name, tool_input):
     return [tool_input]
 
 
+def lf(text):
+    return text.replace("\r\n", "\n")
+
+
 def apply_edits(text, edits):
     for e in edits:
-        old, new = e.get("old_string", ""), e.get("new_string", "")
+        old, new = lf(e.get("old_string", "")), lf(e.get("new_string", ""))
         if old:
             text = text.replace(old, new, -1 if e.get("replace_all") else 1)
     return text
@@ -72,33 +78,74 @@ def apply_edits(text, edits):
 def tracked_paths(root):
     manifest = read(root / ".release-please-manifest.json")
     try:
-        pkgs = {"."} | set(json.loads(manifest))
+        pkgs = {"."} | {PurePosixPath(k).as_posix() for k in json.loads(manifest)}
     except (TypeError, ValueError):
         pkgs = {"."}
-    names = [*VERSION_RE, *WHOLE_FILE, "CHANGELOG.md"]
+    names = [*VERSION_FILES, *WHOLE_FILE, "CHANGELOG.md"]
     return {(f"{p}/" if p != "." else "") + n for p in pkgs for n in names}
 
 
-def check_file(name, tool_input, root, cwd):
-    path = Path(tool_input.get("file_path", ""))
-    path = path if path.is_absolute() else cwd / path
+def toml_versions_regex(text):
+    # shortcut: line-based, ignores inline tables and multi-line strings; drop once Python 3.10 support ends
+    table, found = None, {}
+    for line in text.splitlines():
+        if header := TOML_HEADER.match(line):
+            table = header.group(1).strip()
+        elif table in TOML_TABLES and (m := TOML_VERSION.match(line)):
+            found.setdefault(table, m.group(1))
+    return tuple(found.get(t) for t in TOML_TABLES)
+
+
+def toml_versions(text):
+    if tomllib is None:
+        return toml_versions_regex(text)
+    data = tomllib.loads(text)
+    out = []
+    for table in TOML_TABLES:
+        node = data
+        for key in table.split("."):
+            node = node.get(key) if isinstance(node, dict) else None
+        out.append(node.get("version") if isinstance(node, dict) else None)
+    return tuple(out)
+
+
+def json_version(text):
+    data = json.loads(text)
+    return data.get("version") if isinstance(data, dict) else None
+
+
+def versions_differ(base, old, new):
+    is_json = base.endswith(".json")
+    try:
+        parse = json_version if is_json else toml_versions
+        return parse(old) != parse(new)
+    except ValueError:  # JSONDecodeError and TOMLDecodeError
+        fallback = JSON_VERSION.findall if is_json else toml_versions_regex
+        return fallback(old) != fallback(new)
+
+
+def check_file(name, tool_input, root, path):
     try:
         rel = path.resolve().relative_to(root.resolve()).as_posix()
     except ValueError:
         return None
-    base = path.name
+    base = PurePosixPath(rel).name
     # plugin.json lives in .claude-plugin/, so match by suffix within the tracked prefixes
     if not any(rel == t or (t.endswith("plugin.json") and rel == t.replace("plugin.json", ".claude-plugin/plugin.json")) for t in tracked_paths(root)):
         return None
     disk = read(path)
     if name == "Write":
-        new = tool_input.get("content", "")
+        new = lf(tool_input.get("content", ""))
         if disk is None:
-            return deny(f"creating {base}") if base in WHOLE_FILE else None
+            if base in WHOLE_FILE:
+                return deny(f"creating {base}")
+            if base == "CHANGELOG.md":
+                return None
     else:
         if disk is None:
             return None
         new = apply_edits(disk, edits_of(name, tool_input))
+    disk = "" if disk is None else lf(disk)
     if base == "CHANGELOG.md":
         m = RELEASED.search(disk)
         if not m:
@@ -110,11 +157,47 @@ def check_file(name, tool_input, root, cwd):
     what = f"a hand-made version change in {base}"
     if base in WHOLE_FILE:
         return deny(what) if disk != new else None
-    version_re = VERSION_RE[base]
-    return deny(what) if version_re.findall(disk) != version_re.findall(new) else None
+    return deny(what) if versions_differ(base, disk, new) else None
 
 
-def check_segment(tokens):
+def is_local_tag(root, ref):
+    try:
+        r = subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", "-q", f"refs/tags/{ref}"],
+                           capture_output=True, text=True, encoding="utf-8")
+    except OSError:
+        return False
+    return r.returncode == 0
+
+
+def check_git_tag(args):
+    read, positional = False, False
+    it = iter(args)
+    for a in it:
+        flag = a.split("=", 1)[0]
+        if flag in ("-d", "--delete"):
+            return deny("deleting a git tag by hand")
+        if flag in TAG_READ_VALUE_FLAGS:
+            read = True
+            if "=" not in a:
+                next(it, None)
+        elif flag in TAG_READ_FLAGS or re.fullmatch(r"-n\d+", a):
+            read = True
+        elif not a.startswith("-"):
+            positional = True
+    return deny("creating a git tag by hand") if positional and not read else None
+
+
+def check_git_push(args, root):
+    if any(a in ("--tags", "--follow-tags", "--mirror", "tag") or "refs/tags/" in a for a in args):
+        return deny("pushing tags by hand")
+    refspecs = [a for a in args if not a.startswith("-")][1:]
+    sources = (r.lstrip("+").split(":", 1)[0] for r in refspecs)
+    if any(src and is_local_tag(root, src) for src in sources):
+        return deny("pushing tags by hand")
+    return None
+
+
+def check_segment(tokens, root):
     tokens = [t.strip("\"'") for t in tokens]
     while tokens and "=" in tokens[0] and not tokens[0].startswith("-"):
         tokens = tokens[1:]
@@ -128,40 +211,38 @@ def check_segment(tokens):
         while rest and rest[0].startswith("-"):
             rest = rest[2:] if rest[0] in ("-c", "-C") else rest[1:]
         sub, args = (rest[0], rest[1:]) if rest else ("", [])
-        if sub == "tag" and not TAG_READ_FLAGS & set(args) and any(not a.startswith("-") for a in args):
-            return deny("creating a git tag by hand")
-        if sub == "push" and any(
-            a in ("--tags", "--follow-tags", "--mirror", "tag") or "refs/tags/" in a
-            or (not a.startswith("-") and TAG_LIKE.search(a))
-            for a in args
-        ):
-            return deny("pushing tags by hand")
+        if sub == "tag":
+            return check_git_tag(args)
+        if sub == "push":
+            return check_git_push(args, root)
         return None
-    if exe == "poetry" and rest[:1] == ["version"] and any(not a.startswith("-") for a in rest[1:]):
-        return deny("`poetry version <arg>`")
+    if exe in ("poetry", "npm", "pnpm", "yarn") and rest[:1] == ["version"] and any(
+            not a.startswith("-") or (exe == "yarn" and a in YARN_CLASSIC_BUMPS) for a in rest[1:]):
+        return deny(f"`{exe} version <arg>`")
     for pattern in ALWAYS_DENIED:
         if (exe, *rest[:len(pattern) - 1]) == pattern:
             return deny(f"`{' '.join(pattern)}`")
     return None
 
 
-def check_shell(command):
+def check_shell(command, root):
     # shortcut: regex match on shell text; scripts or aliases can bypass it, the CI audit is the backstop
     for segment in re.split(r"&&|\|\||;|\||\r?\n", command):
-        if result := check_segment(segment.split()):
+        if result := check_segment(segment.split(), root):
             return result
     return None
 
 
 def decide(event, cwd):
-    root = repo_root(Path(cwd))
-    if root is None or not adopted(root):
-        return None
+    cwd = Path(cwd).resolve()
     name, tool_input = event.get("tool_name"), event.get("tool_input") or {}
     if name in ("Bash", "PowerShell"):
-        return check_shell(tool_input.get("command", ""))
+        root = repo_root(cwd)
+        return check_shell(tool_input.get("command", ""), root) if root and adopted(root) else None
     if name in ("Write", "Edit", "MultiEdit"):
-        return check_file(name, tool_input, root, Path(cwd))
+        path = (cwd / tool_input.get("file_path", "")).resolve()
+        root = repo_root(path.parent)
+        return check_file(name, tool_input, root, path) if root and adopted(root) else None
     return None
 
 
