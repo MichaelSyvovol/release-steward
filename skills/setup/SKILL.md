@@ -34,7 +34,7 @@ One message listing every change, then wait for an explicit OK. Approval of the 
   3. `.github/workflows/release-please.yml` and `.github/workflows/version-audit.yml`.
   4. `AGENTS.md` (append the rule below; create the file if absent).
   5. `release-please-config.json` and `.release-please-manifest.json` with the preview's content. Monorepo: say that v1 sets every package to `0.1.0`.
-- **Actions added to CI:** `googleapis/release-please-action@v5`, `actions/checkout@v4`, `actions/setup-python@v5`.
+- **Actions added to CI:** `googleapis/release-please-action@v5`, `actions/checkout@v7`, `actions/setup-python@v7`.
 - **griffe** (separate yes), only when `detector` is `griffe`: a CI step that installs `griffe` and compares the public API with the PR's base. Without a yes, the audit reports `UNVERIFIED` for this project.
 - **Repo setting** (separate yes): squash-only merge on `<nameWithOwner>`, with the PR title and body as the squash commit's title and message, so the audited Conventional Commit title becomes the commit release-please reads. Or: "skipped: no GitHub remote".
 - **Repo setting** (separate yes): allow GitHub Actions to create pull requests on `<nameWithOwner>`, so release-please can open the release PR. Or: "skipped: no GitHub remote".
