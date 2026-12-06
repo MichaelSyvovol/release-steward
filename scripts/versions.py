@@ -3,7 +3,10 @@ import re
 
 BUMPS = ("none", "patch", "minor", "major")
 
-_SEMVER = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$")
+_NUM = r"(0|[1-9]\d*)"
+_PRE_ID = r"(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)"
+_SEMVER = re.compile(rf"^v?{_NUM}\.{_NUM}\.{_NUM}(?:-({_PRE_ID}(?:\.{_PRE_ID})*))?"
+                     r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$")
 _TITLE = re.compile(r"^(\w+)(\([^)]*\))?(!)?: \S")
 _BREAKING = re.compile(r"^BREAKING[ -]CHANGE:", re.MULTILINE)
 _TAG = re.compile(r"(?:^|-)v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$")

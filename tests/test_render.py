@@ -6,7 +6,7 @@ from detect import detect
 from recommend import recommend
 import shutil
 
-from render import config, main, manifest, write
+from render import config, main, manifest, old_format_tag, write
 
 FIX = Path(__file__).resolve().parent / "fixtures"
 
@@ -82,3 +82,32 @@ def test_monorepo_release_as_only_for_untagged_packages():
     c = config(rec, "m", None, [tag])["packages"]
     assert "release-as" not in c[first["path"]]
     assert all(c[p["path"]]["release-as"] == "0.1.0" for p in rec["packages"][1:])
+
+
+def test_tag_in_older_format_sets_bootstrap_sha():
+    rec = rec_of("claude-plugin")
+    c = config(rec, "career-hunter", "0.2.0", ["v0.1.0", "v0.2.0"], bootstrap_sha="abc123")
+    assert c["bootstrap-sha"] == "abc123" and "release-as" not in c["packages"]["."]
+    assert "bootstrap-sha" not in config(rec, "career-hunter", "0.2.0", ["career-hunter--v0.2.0", "v0.2.0"],
+                                         bootstrap_sha="abc123")
+
+
+def test_old_format_tag():
+    rec = rec_of("claude-plugin")
+    assert old_format_tag(rec, "ch", "0.2.0", ["v0.2.0"]) == "v0.2.0"
+    assert old_format_tag(rec, "ch", "0.2.0", ["ch--v0.2.0", "v0.2.0"]) is None
+    assert old_format_tag(rec, "ch", "0.2.0", ["v0.1.0"]) is None
+
+
+def test_cli_resolves_bootstrap_sha_from_old_tag(tmp_path, capsys):
+    import subprocess
+    root = tmp_path / "ch"
+    shutil.copytree(FIX / "claude-plugin", root)
+    g = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*g, "init", "-q"], check=True)
+    subprocess.run([*g, "add", "-A"], check=True)
+    subprocess.run([*g, "commit", "-qm", "init"], check=True)
+    subprocess.run([*g, "tag", "-a", "v0.2.0", "-m", "x"], check=True)
+    sha = subprocess.run([*g, "rev-parse", "HEAD"], capture_output=True, encoding="utf-8").stdout.strip()
+    assert main(["--root", str(root), "--current", "0.2.0", "--dry-run"]) == 0
+    assert f'"bootstrap-sha": "{sha}"' in capsys.readouterr().out

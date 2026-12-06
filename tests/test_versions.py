@@ -48,3 +48,14 @@ def test_tag_version():
 
 def test_bumps_order():
     assert BUMPS == ("none", "patch", "minor", "major")
+
+
+@pytest.mark.parametrize("v", ["01.2.3", "1.02.3", "1.2.03", "1.2.3-01", "1.2.3-rc..1", "1.2.3-", "1.2.3-rc.", "1.2.3+"])
+def test_parse_rejects_invalid_semver(v):
+    with pytest.raises(ValueError):
+        parse(v)
+
+
+@pytest.mark.parametrize("v", ["0.0.0", "10.20.30", "1.2.3-0", "1.2.3-0a", "1.2.3-rc.10", "1.2.3+001", "1.2.3-x-y.0+b.1"])
+def test_parse_accepts_valid_semver(v):
+    parse(v)
