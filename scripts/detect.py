@@ -112,6 +112,20 @@ def _workspaces(root):
             or len(_json(root / ".release-please-manifest.json")) > 1)
 
 
+def _plugin_dir(root):
+    """Folder holding .claude-plugin/plugin.json: "." at the root, else the root marketplace's one local source."""
+    if (root / ".claude-plugin" / "plugin.json").is_file():
+        return "."
+    plugins = _json(root / ".claude-plugin" / "marketplace.json").get("plugins")
+    if not isinstance(plugins, list) or len(plugins) != 1 or not isinstance(plugins[0], dict):
+        return None
+    source = plugins[0].get("source")
+    if not isinstance(source, str) or not source.startswith("./"):
+        return None
+    d = source[2:].strip("/")
+    return d if d and ".." not in d.split("/") and (root / d / ".claude-plugin" / "plugin.json").is_file() else None
+
+
 def detect(root):
     root = Path(root)
     manifests, ci, surfaces = [], [], set()
@@ -147,6 +161,7 @@ def detect(root):
         "ci": ci,
         "surfaces": sorted(surfaces),
         "adr_dir": next((d for d in ADR_DIRS if (root / d).is_dir()), None),
+        "plugin_dir": _plugin_dir(root),
     }
 
 

@@ -102,7 +102,13 @@ def tracked_paths(root):
     except (TypeError, ValueError):
         pkgs = {"."}
     names = [*VERSION_FILES, *WHOLE_FILE, "CHANGELOG.md"]
-    return {(f"{p}/" if p != "." else "") + n for p in pkgs for n in names}
+    try:  # extra-files such as plugin/.claude-plugin/plugin.json carry the version too
+        cfg = json.loads(read(root / "release-please-config.json")).get("packages", {})
+        extra = {(f"{p}/" if p != "." else "") + f["path"] for p, pkg in cfg.items()
+                 for f in pkg.get("extra-files", []) if isinstance(f, dict) and isinstance(f.get("path"), str)}
+    except (TypeError, ValueError, AttributeError):
+        extra = set()
+    return {(f"{p}/" if p != "." else "") + n for p in pkgs for n in names} | extra
 
 
 def toml_versions_regex(text):

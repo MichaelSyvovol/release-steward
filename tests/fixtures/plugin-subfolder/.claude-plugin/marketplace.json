@@ -1,0 +1,1 @@
+{"name": "demo-local", "plugins": [{"name": "demo", "source": "./plugin"}]}

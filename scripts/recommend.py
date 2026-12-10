@@ -10,10 +10,16 @@ GAMES = ("unity", "android-gradle", "xcode")
 NATIVE = {"package-json": "node", "pyproject": "python", "cargo": "rust", "go-mod": "go"}
 
 
+def _plugin_path(facts):
+    """plugin.json path; a plugin in a subfolder named by the root marketplace (plugin_dir) counts as root."""
+    d = facts.get("plugin_dir")
+    return PLUGIN if d in (None, ".") else f"{d}/{PLUGIN}"
+
+
 def _root(facts, *kinds):
     """First root-level manifest of one of the kinds (plugin.json counts as root)."""
     return next((m for m in facts["manifests"] if m["kind"] in kinds
-                 and (m["path"] == PLUGIN or "/" not in m["path"])), None)
+                 and (m["path"] in (PLUGIN, _plugin_path(facts)) or "/" not in m["path"])), None)
 
 
 def _native(facts):
@@ -88,7 +94,7 @@ def recommend(facts):
         "product_type": product, "scheme": scheme, "tag_format": tag_format,
         "release_type": release_type(facts), "detector": detector,
         "start_version": None if released else "0.1.0",
-        "extra_files": [{"type": "json", "path": PLUGIN, "jsonpath": "$.version"}]
+        "extra_files": [{"type": "json", "path": _plugin_path(facts), "jsonpath": "$.version"}]
         if product == "Claude Code plugin" else [],
         "reasons": [f"{product}: {reason}"],
     }
