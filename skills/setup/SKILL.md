@@ -38,6 +38,7 @@ One message listing every change, then wait for an explicit OK. Approval of the 
 - **griffe** (separate yes), only when `detector` is `griffe`: a CI step that installs `griffe` and compares the public API with the PR's base. Without a yes, the audit reports `UNVERIFIED` for this project.
 - **Repo setting** (separate yes): squash-only merge on `<nameWithOwner>`, with the PR title and body as the squash commit's title and message, so the audited Conventional Commit title becomes the commit release-please reads. Or: "skipped: no GitHub remote".
 - **Repo setting** (separate yes): allow GitHub Actions to create pull requests on `<nameWithOwner>`, so release-please can open the release PR. Or: "skipped: no GitHub remote".
+- **Release PR token** (owner action, no write by you): release-please opens the release PR with `GITHUB_TOKEN`, and events made with that token start no workflows, so the release PR gets no CI and required checks never report. The workflow uses the secret `RELEASE_PLEASE_TOKEN` when it exists. Tell the owner to create a fine-grained personal access token (resource owner: the repo owner; only the repos that use release-please; permissions Contents, Pull requests and Issues: read and write; an expiry date they will renew) and save it as the repository secret `RELEASE_PLEASE_TOKEN` (repo Settings → Secrets and variables → Actions). Never ask for the token value or handle it yourself. Without the secret, release-please still works and release PRs need an admin merge.
 
 ## 3. Write, in this order
 
