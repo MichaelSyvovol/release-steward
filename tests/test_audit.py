@@ -347,3 +347,32 @@ def test_base_ref_starting_with_dash_is_rejected(tmp_path):
     make_repo(tmp_path, plugin_files(), ["x--v0.1.0"])
     found = audit.run_checks(tmp_path, pr_title="feat: x", base_ref="--all")
     assert codes(found) == ["base-ref-missing"] and "starts with '-'" in found[0].message
+
+
+def subfolder_files(version="0.1.0"):
+    """Plugin in plugin/, named by the root marketplace; release-please updates its plugin.json."""
+    return {
+        ".claude-plugin/marketplace.json": json.dumps({"plugins": [{"name": "x", "source": "./plugin"}]}),
+        "plugin/.claude-plugin/plugin.json": json.dumps({"name": "x", "version": version}),
+        "plugin/skills/a/SKILL.md": "a",
+        ".release-please-manifest.json": json.dumps({".": "0.1.0"}),
+        "release-please-config.json": json.dumps({"packages": {".": {
+            "extra-files": [{"type": "json", "path": "plugin/.claude-plugin/plugin.json", "jsonpath": "$.version"}],
+            "include-component-in-tag": True, "component": "x", "tag-separator": "--"}}}),
+        "CHANGELOG.md": "# Changelog\n\n## [0.1.0](http://u) (2026-12-05)\n",
+    }
+
+
+def test_plugin_subfolder_version_is_checked(tmp_path):
+    make_repo(tmp_path, subfolder_files(version="0.2.0"), ["x--v0.1.0"])
+    found = audit.run_checks(tmp_path)
+    assert codes(found) == ["manifest-mismatch"] and "plugin/.claude-plugin/plugin.json" in found[0].message
+
+
+def test_plugin_subfolder_surface_is_detected(tmp_path):
+    make_repo(tmp_path, subfolder_files(), ["x--v0.1.0"])
+    assert audit.run_checks(tmp_path, pr_title="docs: x", base_ref="x--v0.1.0") == []
+    (tmp_path / "plugin/skills/a/SKILL.md").unlink()
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-qm", "rm")
+    assert codes(audit.run_checks(tmp_path, pr_title="docs: x", base_ref="x--v0.1.0")) == ["bump-too-small"]

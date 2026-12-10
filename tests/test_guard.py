@@ -302,3 +302,15 @@ def test_push_deleting_remote_tag_denied(tmp_path):
     assert run(tmp_path, "Bash", command="git push origin --delete v1.0.0")
     assert run(tmp_path, "Bash", command="git push origin :refs/tags/v2.0.0")
     assert run(tmp_path, "Bash", command="git push origin :old-branch") is None
+
+
+def test_plugin_subfolder_version_denied_via_extra_files(tmp_path):
+    make_repo(tmp_path)
+    (tmp_path / "release-please-config.json").write_text(json.dumps({"packages": {".": {"extra-files": [
+        {"type": "json", "path": "plugin/.claude-plugin/plugin.json", "jsonpath": "$.version"}]}}}), encoding="utf-8")
+    p = tmp_path / "plugin" / ".claude-plugin" / "plugin.json"
+    p.parent.mkdir(parents=True)
+    p.write_text('{"name": "x", "version": "0.1.0"}', encoding="utf-8")
+    rel = "plugin/.claude-plugin/plugin.json"
+    assert run(tmp_path, "Edit", file_path=rel, old_string="0.1.0", new_string="0.2.0")
+    assert run(tmp_path, "Edit", file_path=rel, old_string='"x"', new_string='"y"') is None

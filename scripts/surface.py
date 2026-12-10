@@ -51,10 +51,11 @@ def _git(root, *args):
                           capture_output=True, encoding="utf-8").stdout
 
 
-def at_ref(root, ref):
-    names = _git(root, "ls-tree", "-r", "--name-only", ref).splitlines()
-    return extract({n: _git(root, "show", f"{ref}:{n}") if n in (MANIFEST, HOOKS) else ""
-                    for n in names})
+def at_ref(root, ref, prefix=""):
+    """Surface at a git ref; prefix ("plugin/") is the plugin's folder in the repo."""
+    names = _git(root, "ls-tree", "-r", "--name-only", ref, *([prefix] if prefix else [])).splitlines()
+    return extract({n[len(prefix):]: _git(root, "show", f"{ref}:{n}") if n[len(prefix):] in (MANIFEST, HOOKS) else ""
+                    for n in names if n.startswith(prefix)})
 
 
 def diff(old, new):

@@ -142,3 +142,15 @@ def test_fixture_folders_are_not_project_manifests(tmp_path):
 def test_real_package_named_fixtures_is_detected(tmp_path):
     write(tmp_path, {"packages/fixtures/package.json": json.dumps({"name": "fx"})})
     assert [m["path"] for m in detect(tmp_path)["manifests"]] == ["packages/fixtures/package.json"]
+
+
+def test_plugin_dir(tmp_path):
+    assert detect(tmp_path)["plugin_dir"] is None
+    (tmp_path / ".claude-plugin").mkdir()
+    (tmp_path / ".claude-plugin/marketplace.json").write_text('{"plugins": [{"name": "x", "source": "./plugin"}]}')
+    assert detect(tmp_path)["plugin_dir"] is None  # source folder has no plugin.json
+    (tmp_path / "plugin/.claude-plugin").mkdir(parents=True)
+    (tmp_path / "plugin/.claude-plugin/plugin.json").write_text('{"name": "x"}')
+    assert detect(tmp_path)["plugin_dir"] == "plugin"
+    (tmp_path / ".claude-plugin/plugin.json").write_text('{"name": "x"}')
+    assert detect(tmp_path)["plugin_dir"] == "."

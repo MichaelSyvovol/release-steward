@@ -63,6 +63,25 @@ def _declared_versions(pkg):
     return out
 
 
+def _extra_versions(pkg, entry):
+    """(file, version) for the package's release-please extra-files that carry $.version."""
+    out = []
+    for f in entry.get("extra-files", []):
+        if isinstance(f, dict) and f.get("type") == "json" and f.get("jsonpath") == "$.version" \
+                and f.get("path") != PLUGIN_JSON and (v := _json(pkg / f["path"]).get("version")):
+            out.append((f["path"], v))
+    return out
+
+
+def _plugin_dir(cfg):
+    """Folder of the plugin whose plugin.json release-please updates; the root by default."""
+    for f in cfg.get(".", {}).get("extra-files", []):
+        path = f.get("path", "") if isinstance(f, dict) else ""
+        if path.endswith("/" + PLUGIN_JSON):
+            return path[:-len(PLUGIN_JSON)]
+    return ""
+
+
 def _tags(root):
     r = _git(root, "tag", "--sort=creatordate")
     if r is None or r.returncode:
@@ -125,15 +144,16 @@ def run_checks(root, pr_title=None, pr_body="", base_ref=None, plugin_version=No
     add = lambda level, code, msg: out.append(Finding(level, code, msg))
 
     manifest = _json(root / MANIFEST)
+    cfg = _json(root / "release-please-config.json").get("packages", {})
     for path, expected in manifest.items():
-        for name, found in _declared_versions(root / path):
+        for name, found in _declared_versions(root / path) + _extra_versions(root / path, cfg.get(path, {})):
             if found != expected:
                 add("fail", "manifest-mismatch",
                     f"{path}: {name} is {found}, manifest says {expected}")
 
     current = (_current(manifest) or (None, None))[1]
     tags = _tags(root)
-    cfg = _json(root / "release-please-config.json").get("packages", {})
+    plugin_dir = _plugin_dir(cfg)
     # Without a config only a single package can own the tags, whatever their prefix.
     prefixes = ({p: _tag_prefix(cfg.get(p, {})) for p in manifest} if cfg
                 else {p: None for p in manifest} if len(manifest) == 1 else {})
@@ -158,11 +178,11 @@ def run_checks(root, pr_title=None, pr_body="", base_ref=None, plugin_version=No
                        or r.returncode):
         add("fail", "base-ref-missing",
             f"base ref {base_ref!r} not found (shallow clone? fetch it first)")
-    elif (root / PLUGIN_JSON).is_file():
+    elif (root / plugin_dir / PLUGIN_JSON).is_file():
         if title and base_ref:
             detected = versions.effective(
-                surface.diff(surface.at_ref(root, base_ref), surface.at_path(root)),
-                current or _json(root / PLUGIN_JSON).get("version") or "0.0.0")
+                surface.diff(surface.at_ref(root, base_ref, plugin_dir), surface.at_path(root / plugin_dir)),
+                current or _json(root / plugin_dir / PLUGIN_JSON).get("version") or "0.0.0")
             if versions.BUMPS.index(detected) > versions.BUMPS.index(title):
                 add("fail", "bump-too-small",
                     f"surface change needs {detected}, PR title gives {title}")
