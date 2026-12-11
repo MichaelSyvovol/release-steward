@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.2](https://github.com/MichaelSyvovol/release-steward/compare/release-steward--v0.1.1...release-steward--v0.1.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **setup:** let release PRs trigger CI with a RELEASE_PLEASE_TOKEN secret ([#8](https://github.com/MichaelSyvovol/release-steward/issues/8)) ([0a51490](https://github.com/MichaelSyvovol/release-steward/commit/0a514906a1f999d74b18db4562c3db9cad56742b))
+* support plugins kept in a subfolder named by the root marketplace ([#9](https://github.com/MichaelSyvovol/release-steward/issues/9)) ([c09dfc1](https://github.com/MichaelSyvovol/release-steward/commit/c09dfc14854764d35fb2372003c7bbf2bb704b51))
+
 ## [0.1.1](https://github.com/MichaelSyvovol/release-steward/compare/release-steward--v0.1.0...release-steward--v0.1.1) (2026-12-06)
 
 
